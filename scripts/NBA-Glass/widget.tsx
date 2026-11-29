@@ -16,10 +16,12 @@ const teamColor = (team: Team) => teamColors[team.name] ?? "#314E76"
 const result = (game: Game) => game.status !== "NOTSTARTED" && game.teams.every(t => t.score != null)
   ? `${game.teams[0].score} : ${game.teams[1].score}` : beijingTime(game.time)
 const runURL = (params: Record<string, string> = {}) => Script.createRunURLScheme(Script.name, params)
+const logos = new Map<string, UIImage>()
 
 function Logo({ team, size }: { team: Team; size: number }) {
-  return team.logo ? <Image imageUrl={team.logo} resizable scaleToFit renderingMode="original" widgetAccentedRenderingMode="desaturated" frame={{ width: size, height: size }} accessibilityLabel={team.name} />
-    : <Text font="caption2" fontWeight="bold" foregroundStyle="white" frame={{ width: size, height: size }}>{team.name.slice(0, 2)}</Text>
+  const image = logos.get(team.logo)
+  return image ? <Image image={image} resizable scaleToFit renderingMode="original" widgetAccentedRenderingMode="desaturated" frame={{ width: size, height: size }} accessibilityLabel={team.name} />
+    : <Text font="caption2" fontWeight="bold" foregroundStyle="white" lineLimit={1} minScaleFactor={0.6} frame={{ width: size, height: size }}>{team.name}</Text>
 }
 
 function DuelBackdrop({ game, fullColor, diagonal = false, animated = false }: { game: Game; fullColor: boolean; diagonal?: boolean; animated?: boolean }) {
@@ -58,6 +60,14 @@ function DuelTile({ game, fullColor, hero = false }: { game: Game; fullColor: bo
 async function main() {
   const data = await widgetData()
   const layout = widgetLayout(data.games, Widget.family, Widget.displaySize)
+  // Embed finished images in the timeline; iPhone snapshots cannot wait for imageUrl views.
+  const urls = Widget.family === "accessoryInline" ? [] : [...new Set(layout.days.flatMap(day => day.games.flatMap(game => game.teams.map(team => team.logo))).filter(Boolean))]
+  await Promise.all(urls.map(async url => {
+    try {
+      const image = await UIImage.fromURL(url)
+      if (image) logos.set(url, image.preparingThumbnail({ width: 156, height: 156 }) ?? image)
+    } catch { /* An unavailable crest is represented by its team name. */ }
+  }))
   function View({ mode }: { mode: WidgetRenderingMode }) {
     const fullColor = mode === "fullColor"
     const first = layout.days[0]
