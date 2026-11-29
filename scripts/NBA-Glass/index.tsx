@@ -98,7 +98,7 @@ function Detail({ game, onUpdated }: { game: Game; onUpdated?: (game: Game) => v
       isPresented: destination !== null,
       onChanged: visible => { if (!visible) setDestination(null) },
       content: destination?.kind === "profile" ? <PlayerProfile player={destination.player} />
-        : destination?.kind === "comments" ? <PlayerComments player={destination.player} /> : <Text>球员资料</Text>,
+        : destination?.kind === "comments" ? <PlayerComments key={`${destination.player.key.outBizType}:${destination.player.key.outBizNo}`} player={destination.player} /> : <Text>球员资料</Text>,
     }}>
       <Surface><Text font="caption" foregroundStyle={c.secondary}>{current.date}</Text><MatchRow game={current} /></Surface>
       {busy ? <ProgressView /> : null}
