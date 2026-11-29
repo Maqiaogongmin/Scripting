@@ -2,7 +2,7 @@
 
 适用于 Scripting App
 
-[点击安装](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FNBA-Glass%22%5D) · [版本下载](https://github.com/Maqiaogongmin/Scripting/releases/tag/nba-glass-v0.6.5)
+[点击安装](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FNBA-Glass%22%5D) · [版本下载](https://github.com/Maqiaogongmin/Scripting/releases/tag/nba-glass-v0.6.6)
 
 NBA 赛程 · Glass 把整个赛季的赛程、球员评分和球迷评论放进同一个脚本。近日、赛季、组件三个底部标签，让查比赛和看赛后讨论各有位置；中性蓝灰玻璃界面兼顾清晰度和轻盈感。
 
@@ -12,9 +12,9 @@ NBA 赛程 · Glass 把整个赛季的赛程、球员评分和球迷评论放进
 - 球员资料：点击头像或姓名查看基本资料、年薪、薪资排名和合同。本赛季保留基础、进阶与三项命中率；生涯展示累计及单场最高数据，历季统计按赛季筛选，默认最新赛季，补充首发、时间、抢断、盖帽和投篮明细。14区域投篮热图随所选赛季更新，可展开精确命中率及命中/出手次数。
 - 桌面组件：小号用斜切队色、大队徽与玻璃质感 VS 展示单场对决，分界高光轻微变化；中号三个比赛日并列，大号多场对阵，超大号三列。适配全彩、单色/着色及透明背景，点击对阵进入比赛详情。
 
-## 本次更新（0.6.5）
+## 本次更新（0.6.6）
 
-修复 iPhone 桌面组件队徽空白：先加载当前尺寸显示的队徽，再生成组件快照；图片不可用时显示球队名称。保留现有对阵设计和自动更新地址。
+组件背景改为从已加载的队徽提取主色，双方各用自己的颜色，不再按球队名称预设。跳过透明和黑白灰，过亮颜色自动压暗，保持比分清楚；没有可用主色时使用中性蓝灰。不增加网络请求，保留队徽预加载与自动更新地址。
 
 ## 使用
 
