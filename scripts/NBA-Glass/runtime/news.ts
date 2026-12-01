@@ -1,6 +1,6 @@
 import type { Json } from "./hupu"
 
-export type NewsArticle = { id: string; title: string; description: string; credit: string; published: string; url: string }
+export type NewsArticle = { id: string; title: string; description: string; credit: string; published: string; url: string; apiUrl?: string; image?: string }
 
 export function parseNews(items: Json, playerId?: string): NewsArticle[] {
   if (!Array.isArray(items)) throw new Error("资讯数据不可用")
@@ -12,7 +12,9 @@ export function parseNews(items: Json, playerId?: string): NewsArticle[] {
     if (!url || !item.headline) continue
     const id = String(item.id ?? url)
     const credit = [item.source, item.byline].filter((value): value is string => typeof value === "string" && !!value.trim())
-    articles.set(id, { id, title: item.headline, description: item.description || "", credit: [...new Set(credit)].join(" · ") || "来自 ESPN", published: item.published || "", url })
+    const image = item.images?.find((entry: Json) => typeof entry.url === "string" && entry.url)?.url
+    const apiUrl = typeof item.links?.api?.self?.href === "string" ? item.links.api.self.href.replace(/^http:\/\//, "https://") : undefined
+    articles.set(id, { id, title: item.headline, description: item.description || "", credit: [...new Set(credit)].join(" · ") || "来自 ESPN", published: item.published || "", url, apiUrl, image: image?.replace(/^http:\/\//, "https://") })
   }
   return [...articles.values()].sort((a, b) => (Date.parse(b.published) || 0) - (Date.parse(a.published) || 0))
 }
