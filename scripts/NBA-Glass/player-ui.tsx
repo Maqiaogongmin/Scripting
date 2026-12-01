@@ -5,6 +5,7 @@ import { expectedYear } from "./runtime/service"
 import { careerPlayerSeasons, playerBio, playerNumbers, type PlayerMetric, type PlayerProfileData, type PlayerSeason } from "./runtime/player"
 import { Avatar, colors, Surface } from "./ui"
 import { ShootingMap } from "./shooting-ui"
+import { NewsPanel } from "./news-ui"
 
 export type PlayerIdentity = { id: string; name: string; avatar: string }
 
@@ -166,6 +167,7 @@ export function PlayerProfile({ player }: { player: PlayerIdentity }) {
       <StatList title={career ? "生涯单场最高 · 常规赛" : "进阶数据 · 常规赛"} metrics={extra} career={career} />
       {!busy && !base.length && !data.history?.length && !error ? <Text foregroundStyle={c.secondary}>暂无统计</Text> : null}
       <Text font="caption2" foregroundStyle={c.secondary}>虎扑</Text>
+      {bio ? <NewsPanel key={player.id} target={{ kind: "player", id: player.id, bio }} heading="相关新闻" /> : null}
     </VStack>
   </ScrollView>
 }
