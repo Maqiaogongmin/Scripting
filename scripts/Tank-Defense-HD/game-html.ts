@@ -586,12 +586,11 @@ export function buildGameHtml(initialSaveJson: string): string {
         <span class="silver-txt">⚙ <span id="silver-val">120</span></span>
       </div>
       <div class="mini-actions">
-        <button id="wpn-toggle" class="wpn-toggle-btn">
+        <button id="wpn-toggle" class="wpn-toggle-btn" style="flex:1">
           <span id="wpn-icon">⚡</span>
           <span id="wpn-label">穿甲 AP</span>
           <span id="wpn-tier" class="wpn-tier-tag">Ⅰ</span>
         </button>
-        <button id="armory-btn" class="mini-btn accent">军械库<span id="repair-dot" class="alert-dot"></span></button>
       </div>
     </div>
     <div class="skills-area">
@@ -658,6 +657,16 @@ export function buildGameHtml(initialSaveJson: string): string {
     }
     if (Array.isArray(patch.buildingRatios) && patch.buildingRatios.length === 4) {
       out.buildingRatios = patch.buildingRatios.map((v) => Math.max(0, Math.min(1, Number(v) || 0)));
+    }
+    if (patch.bestStars && typeof patch.bestStars === "object") {
+      out.bestStars = {};
+      Object.keys(patch.bestStars).forEach((k) => {
+        out.bestStars[k] = Math.max(0, Math.min(3, Math.floor(Number(patch.bestStars[k]) || 0)));
+      });
+    }
+    if (patch.bossFirstClear && typeof patch.bossFirstClear === "object") {
+      out.bossFirstClear = {};
+      Object.keys(patch.bossFirstClear).forEach((k) => { out.bossFirstClear[k] = !!patch.bossFirstClear[k]; });
     }
     if (patch.unlockedSkills && typeof patch.unlockedSkills === "object") {
       Object.keys(out.unlockedSkills).forEach((k) => {
@@ -1397,9 +1406,15 @@ export function buildGameHtml(initialSaveJson: string): string {
       state.score += enemy.silver * 10;
       state.energy = Math.min(state.maxEnergy, state.energy + (enemy.type === "boss" ? 30 : 5));
       if (enemy.type === "boss") {
-        save.gold += 3;
-        state.earnedGold += 3;
-        addFloatText(enemy.x, enemy.y - 20, "+3 ★  +" + enemy.silver + " ⚙", "#fde047");
+        const lvlKey = String(state.level);
+        if (!save.bossFirstClear[lvlKey]) {
+          save.bossFirstClear[lvlKey] = true;
+          save.gold += 1;
+          state.earnedGold += 1;
+          addFloatText(enemy.x, enemy.y - 20, "首杀 +1 ★  +" + enemy.silver + " ⚙", "#fde047");
+        } else {
+          addFloatText(enemy.x, enemy.y - 20, "+" + enemy.silver + " ⚙", "#fef08a");
+        }
         addExplosion(enemy.x, enemy.y, 58, true);
         state.shake = Math.max(state.shake, 14);
       } else {
@@ -1410,11 +1425,18 @@ export function buildGameHtml(initialSaveJson: string): string {
     }
   }
 
+  function starsToGold(stars) {
+    return stars >= 3 ? 2 : (stars === 2 ? 1 : 0);
+  }
+
   function triggerSkill(id) {
     if (!state || !state.running || state.paused || state.ended) return;
     const def = CONFIG.skills.find((s) => s.id === id);
     if (!def) return;
-    if (!save.unlockedSkills[id]) { openArmory("skills"); return; }
+    if (!save.unlockedSkills[id]) {
+      showToast("过关后可在军械库花费 ★" + def.goldUnlockCost + " 解锁「" + def.name + "」");
+      return;
+    }
     if (state.skillCooldowns[id] > 0 || state.energy < def.energyCost) return;
 
     state.energy -= def.energyCost;
@@ -1908,24 +1930,33 @@ export function buildGameHtml(initialSaveJson: string): string {
     // Victory / Defeat
     if (state.baseHp <= 0) {
       state.ended = true;
+      state.lastVictory = false;
       state.aliveBuildings = 0;
       state.stars = 0;
+      state.starGoldDelta = 0;
       save.bestScore = Math.max(save.bestScore, state.score);
       persistLocal();
       openResultModal(false);
     } else if (state.waveQueue.length === 0 && state.enemies.length === 0) {
       state.ended = true;
+      state.lastVictory = true;
       const aliveCount = state.buildings.filter((b) => b.hp > 0).length;
       state.aliveBuildings = aliveCount;
-      state.stars = aliveCount >= 4 ? 3 : (aliveCount >= 2 ? 2 : 1);
-      const bonusGold = 1 + (state.level % 2 === 0 ? 1 : 0) + (aliveCount === 4 ? 1 : 0);
-      const bonusSilver = 45 + state.level * 14 + aliveCount * 12;
-      save.gold += bonusGold;
+      const stars = aliveCount >= 4 ? 3 : (aliveCount >= 2 ? 2 : 1);
+      state.stars = stars;
+      const lvlKey = String(state.level);
+      const prevStars = Number(save.bestStars[lvlKey] || 0);
+      const starGoldDelta = Math.max(0, starsToGold(stars) - starsToGold(prevStars));
+      state.prevStars = prevStars;
+      state.starGoldDelta = starGoldDelta;
+      save.bestStars[lvlKey] = Math.max(prevStars, stars);
+      const repeatMult = prevStars >= 3 ? 0.6 : 1;
+      const bonusSilver = Math.round((40 + state.level * 14 + aliveCount * 12) * repeatMult);
+      save.gold += starGoldDelta;
       save.silver += bonusSilver;
-      state.earnedGold += bonusGold;
+      state.earnedGold += starGoldDelta;
       state.earnedSilver += bonusSilver;
       save.maxUnlockedLevel = Math.max(save.maxUnlockedLevel, state.level + 1);
-      save.level = state.level + 1;
       save.bestScore = Math.max(save.bestScore, state.score);
       syncBuildingRatiosToSave();
       persistLocal();
@@ -2445,8 +2476,7 @@ export function buildGameHtml(initialSaveJson: string): string {
     document.getElementById("wpn-label").textContent = isHe ? "高爆 HE" : "穿甲 AP";
     document.getElementById("wpn-tier").textContent = romanTier(isHe ? heTier() : apTier());
 
-    const needsRepair = totalRepairCost() > 0;
-    document.getElementById("repair-dot").classList.toggle("show", needsRepair);
+
 
     const spdBtn = document.getElementById("speed-btn");
     spdBtn.textContent = state.speed + "x";
@@ -2509,7 +2539,6 @@ export function buildGameHtml(initialSaveJson: string): string {
       </div>
       <div class="primary-row">
         <button class="action-btn green" id="m-resume">继续战斗</button>
-        <button class="action-btn" id="m-armory">军械库 / 维修</button>
       </div>
       <div class="primary-row">
         <button class="action-btn slate" id="m-bgm">电子BGM：\${save.bgmEnabled ? "开" : "关"}</button>
@@ -2521,7 +2550,6 @@ export function buildGameHtml(initialSaveJson: string): string {
     \`;
     document.getElementById("modal-overlay").classList.add("open");
     document.getElementById("m-resume").onclick = closeModal;
-    document.getElementById("m-armory").onclick = () => openArmory(totalRepairCost() > 0 ? "repair" : "base");
     document.getElementById("m-bgm").onclick = () => {
       save.bgmEnabled = !save.bgmEnabled;
       persistLocal();
@@ -2547,22 +2575,29 @@ export function buildGameHtml(initialSaveJson: string): string {
     const starStr = victory ? ("★".repeat(state.stars || 1) + "☆".repeat(3 - (state.stars || 1))) : "☆☆☆";
     const aliveNum = state.aliveBuildings || 0;
     const repCost = victory ? totalRepairCost() : 0;
+    const bestS = Number(save.bestStars[String(state.level)] || 0);
+    const starTip = !victory ? "全毁无星级" : (bestS >= 3 ? "本关已满 3★" : ("冲 3★ 可再领 ★" + (2 - starsToGold(bestS))));
     box.innerHTML = \`
       <div class="modal-header">
-        <div class="modal-title">\${victory ? "防线守卫成功！" : "基地仓库全毁"}</div>
+        <div class="modal-title">\${victory ? "第 " + state.level + " 关守卫成功！" : "第 " + state.level + " 关失守"}</div>
         <div class="gold-txt" style="font-size:17px;letter-spacing:2px">\${starStr}</div>
       </div>
       <div class="summary-grid">
         <div class="stat-box"><small>本关获得银币</small><strong class="silver-txt">+\${state.earnedSilver} ⚙</strong></div>
-        <div class="stat-box"><small>本关获得金币</small><strong class="gold-txt">+\${state.earnedGold} ★</strong></div>
+        <div class="stat-box"><small>星级/首杀金币</small><strong class="gold-txt">+\${state.earnedGold} ★</strong></div>
         <div class="stat-box"><small>建筑完好度</small><strong>\${aliveNum} / 4 座</strong></div>
-        <div class="stat-box"><small>完好奖励</small><strong class="gold-txt">\${aliveNum === 4 ? "满分 +1★" : "+" + (aliveNum * 12) + " ⚙"}</strong></div>
+        <div class="stat-box"><small>星级进度</small><strong class="gold-txt" style="font-size:12px">\${starTip}</strong></div>
       </div>
       \${repCost > 0 ? \`<div class="primary-row"><button class="action-btn orange" id="r-repair" \${save.silver >= repCost ? "" : "disabled"}>一键维修/重建仓库（⚙ \${repCost}）</button></div>\` : ""}
       <div class="primary-row">
-        <button class="action-btn" id="r-armory">军械库升级</button>
-        <button class="action-btn green" id="r-next">\${victory ? "进入第 " + (state.level + 1) + " 关" : "重新挑战本关"}</button>
+        <button class="action-btn" id="r-armory">军械库整备 / 升级</button>
       </div>
+      \${victory ? \`<div class="primary-row">
+        <button class="action-btn slate" id="r-replay">\${bestS < 3 ? "重玩本关冲 3★" : "重玩第 " + state.level + " 关"}</button>
+        <button class="action-btn green" id="r-next">进入第 \${state.level + 1} 关</button>
+      </div>\` : \`<div class="primary-row">
+        <button class="action-btn green" id="r-next">重新挑战第 \${state.level} 关</button>
+      </div>\`}
     \`;
     document.getElementById("modal-overlay").classList.add("open");
     const repBtn = document.getElementById("r-repair");
@@ -2580,9 +2615,20 @@ export function buildGameHtml(initialSaveJson: string): string {
       };
     }
     document.getElementById("r-armory").onclick = () => openArmory(repCost > 0 ? "repair" : "base");
+    const replayBtn = document.getElementById("r-replay");
+    if (replayBtn) {
+      replayBtn.onclick = () => {
+        save.level = state.level;
+        persistLocal();
+        closeModal();
+        startLevel(state.level);
+      };
+    }
     document.getElementById("r-next").onclick = () => {
       const nextLvl = victory ? state.level + 1 : state.level;
-      if (!victory) { save.buildingRatios = [1, 1, 1, 1]; persistLocal(); }
+      save.level = nextLvl;
+      if (!victory) save.buildingRatios = [1, 1, 1, 1];
+      persistLocal();
       closeModal();
       startLevel(nextLvl);
     };
@@ -2599,13 +2645,15 @@ export function buildGameHtml(initialSaveJson: string): string {
     const apNext = u.firepower < 3 ? "Lv.3 进化双联激光" : (u.firepower < 5 ? "Lv.5 进化三联穿透" : "已满阶三联穿透");
     const heNext = u.heMastery < 3 ? "Lv.3 进化燃烧焦土" : (u.heMastery < 5 ? "Lv.5 进化集束子母弹" : "已满阶集束子母弹");
 
+    const heGoldCosts = [0, 2, 3, 5, 7];
+    const heCost = heGoldCosts[u.heMastery] || (u.heMastery * 2);
     const baseItems = [
-      { key: "firepower", name: \`主炮穿甲 AP <span class="evo-pill">\${romanTier(apT)}阶</span>\`, sub: \`Lv.\${u.firepower} · \${apNext}\`, cost: 85 + u.firepower * 65 + (u.firepower - 1) * (u.firepower - 1) * 35, curr: "silver" },
-      { key: "heMastery", name: \`主炮高爆 HE <span class="evo-pill">\${romanTier(heT)}阶</span>\`, sub: \`Lv.\${u.heMastery} · \${heNext}\`, cost: u.heMastery, curr: "gold" },
-      { key: "fireRate", name: "主炮射速", sub: \`Lv.\${u.fireRate} · 缩短主炮射击间隔\`, cost: 90 + u.fireRate * 70 + (u.fireRate - 1) * (u.fireRate - 1) * 30, curr: "silver" },
-      { key: "shieldMax", name: "前沿防护罩", sub: \`Lv.\${u.shieldMax} · 提升蓝盾承伤上限\`, cost: 80 + u.shieldMax * 60 + (u.shieldMax - 1) * (u.shieldMax - 1) * 25, curr: "silver" },
-      { key: "baseHp", name: "仓库装甲", sub: \`Lv.\${u.baseHp} · 提升 4 座仓库耐久上限\`, cost: 75 + u.baseHp * 55 + (u.baseHp - 1) * (u.baseHp - 1) * 25, curr: "silver" },
-      { key: "energyRegen", name: "能量核心", sub: \`Lv.\${u.energyRegen} · 加快技能能量回复\`, cost: 95 + u.energyRegen * 65 + (u.energyRegen - 1) * (u.energyRegen - 1) * 25, curr: "silver" },
+      { key: "firepower", name: \`主炮穿甲 AP <span class="evo-pill">\${romanTier(apT)}阶</span>\`, sub: \`Lv.\${u.firepower} · \${apNext}\`, cost: 100 + u.firepower * 60 + (u.firepower - 1) * (u.firepower - 1) * 70, curr: "silver" },
+      { key: "heMastery", name: \`主炮高爆 HE <span class="evo-pill">\${romanTier(heT)}阶</span>\`, sub: \`Lv.\${u.heMastery} · \${heNext}\`, cost: heCost, curr: "gold" },
+      { key: "fireRate", name: "主炮射速", sub: \`Lv.\${u.fireRate} · 缩短主炮射击间隔\`, cost: 110 + u.fireRate * 65 + (u.fireRate - 1) * (u.fireRate - 1) * 55, curr: "silver" },
+      { key: "shieldMax", name: "前沿防护罩", sub: \`Lv.\${u.shieldMax} · 提升蓝盾承伤上限\`, cost: 95 + u.shieldMax * 55 + (u.shieldMax - 1) * (u.shieldMax - 1) * 45, curr: "silver" },
+      { key: "baseHp", name: "仓库装甲", sub: \`Lv.\${u.baseHp} · 提升 4 座仓库耐久上限\`, cost: 90 + u.baseHp * 55 + (u.baseHp - 1) * (u.baseHp - 1) * 45, curr: "silver" },
+      { key: "energyRegen", name: "能量核心", sub: \`Lv.\${u.energyRegen} · 加快技能能量回复\`, cost: 110 + u.energyRegen * 60 + (u.energyRegen - 1) * (u.energyRegen - 1) * 50, curr: "silver" },
     ];
 
     let bodyHtml = "";
@@ -2648,7 +2696,7 @@ export function buildGameHtml(initialSaveJson: string): string {
       const tierNames = ["未部署", "Lv.1 单管轻型坦", "Lv.2 双管速射坦", "Lv.3 精英防空重坦"];
       bodyHtml = save.auxSlots.map((tier, idx) => {
         const maxed = tier >= 3;
-        const cost = tier === 0 ? 240 + idx * 120 : (tier === 1 ? 420 : 780);
+        const cost = tier === 0 ? 300 + idx * 150 : (tier === 1 ? 520 : 920);
         const afford = !maxed && save.silver >= cost;
         const previewTier = Math.max(1, tier);
         const thumbUri = SPRITE_URIS["aux_tank_lv" + previewTier] || "";
@@ -2690,7 +2738,7 @@ export function buildGameHtml(initialSaveJson: string): string {
       </div>
       <div class="modal-body">\${bodyHtml}</div>
       <div class="primary-row">
-        <button class="action-btn green" id="a-close">\${state && state.ended ? "开始第 " + save.level + " 关" : "返回战场"}</button>
+        <button class="action-btn green" id="a-close">返回结算页</button>
       </div>
     \`;
     document.getElementById("modal-overlay").classList.add("open");
@@ -2787,9 +2835,8 @@ export function buildGameHtml(initialSaveJson: string): string {
       };
     });
     document.getElementById("a-close").onclick = () => {
-      const wasEnded = state && state.ended;
-      closeModal();
-      if (wasEnded) startLevel(save.level);
+      if (state && state.ended) openResultModal(!!state.lastVictory);
+      else closeModal();
     };
   }
 
@@ -2811,7 +2858,6 @@ export function buildGameHtml(initialSaveJson: string): string {
   canvas.addEventListener("pointercancel", endDrag);
 
   document.getElementById("pause-btn").onclick = openPauseModal;
-  document.getElementById("armory-btn").onclick = () => { AUDIO.unlock(); openArmory(totalRepairCost() > 0 ? "repair" : "base"); };
   document.getElementById("wpn-toggle").onclick = toggleWeapon;
   document.getElementById("speed-btn").onclick = () => {
     if (!state) return;

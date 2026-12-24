@@ -42,6 +42,8 @@ export interface SaveState {
   }
   auxSlots: number[]
   buildingRatios: number[]
+  bestStars: Record<string, number>
+  bossFirstClear: Record<string, boolean>
   unlockedSkills: Record<SkillId, boolean>
   soundEnabled: boolean
   bgmEnabled: boolean
@@ -55,7 +57,7 @@ export const DEFAULT_SAVE: SaveState = {
   level: 1,
   maxUnlockedLevel: 1,
   silver: 120,
-  gold: 2,
+  gold: 1,
   upgrades: {
     firepower: 1,
     fireRate: 1,
@@ -66,6 +68,8 @@ export const DEFAULT_SAVE: SaveState = {
   },
   auxSlots: [0, 0, 0, 0],
   buildingRatios: [1, 1, 1, 1],
+  bestStars: {},
+  bossFirstClear: {},
   unlockedSkills: {
     emp: true,
     shield: false,
