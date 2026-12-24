@@ -2,6 +2,8 @@ import { audioInputStep, buildGbaColorTable } from "./playback"
 import { EMU_JS_SOURCE, EMU_WASM_BASE64 } from "./emu-core"
 import { BATTERY_BYTES, DEFAULT_PREFS, readRomGameId, type EmulatorPrefs } from "./storage-bridge"
 
+const SPEEDS = [1, 2, 3]
+
 export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   const safePrefsJson = JSON.stringify(initialPrefs).replace(/</g, "\\u003c")
 
@@ -197,11 +199,6 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
     display: inline-block;
   }
 
-  .hud-pill.ff {
-    background: rgba(139, 44, 245, 0.85);
-    color: #FFFFFF;
-  }
-
   /* ===== Bottom Delta Controller Deck ===== */
   #controller-deck {
     position: relative;
@@ -228,34 +225,34 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
     flex-shrink: 0;
   }
 
-  .shoulder-notch {
+  .speed-control {
     position: absolute;
     top: 0;
     left: 50%;
     transform: translateX(-50%);
-    width: 34%;
-    height: 28px;
+    width: min(32%, 118px);
+    height: 44px;
     background: #221035;
-    border-radius: 0 0 9px 9px;
-    box-shadow: inset 0 3px 6px #10071c;
+    color: #f4f2f9;
+    border-radius: 0 0 12px 12px;
+    box-shadow: inset 0 0 0 1px #ffffff35, 0 2px 5px #10071c70;
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 6px;
     pointer-events: auto;
     cursor: pointer;
     border: 0;
     font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
     z-index: 2;
   }
 
-  .delta-wordmark {
-    font-size: 12px;
-    font-weight: 800;
-    letter-spacing: 0.22em;
-    color: #F4F2F9;
-    margin-top: -3px;
-    padding-left: 0.22em;
-  }
+  .speed-control.active { background: #6333a2; }
+  .speed-control:active { filter: brightness(1.24); }
+  .speed-control .speed-cycle { color: #ddc5ff; font-size: 17px; }
 
   .btn-shoulder {
     width: 34%;
@@ -621,9 +618,8 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
       pointer-events: none;
     }
 
-    .shoulder-notch {
+    .speed-control {
       border-radius: 9px;
-      width: 100px;
     }
 
     .btn-shoulder {
@@ -1006,8 +1002,6 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   #dpad-zone::before { content: ""; position: absolute; inset: -10px; }
   .ab-roll { position: absolute; z-index: 1; left: 38%; top: 37%; width: 24%; height: 26%; transform: rotate(-35deg); }
   [data-btn].held .btn-round { outline: 3px solid #b88bff; outline-offset: 2px; }
-  .shoulder-notch[aria-pressed="true"] { background: #6333a2; }
-  .shoulder-notch[aria-pressed="true"] .delta-wordmark { color: #f3d9ff; }
   #btn-pad-menu { display: none; }
   body.gamepad-active #controller-deck { display: none; }
   body.gamepad-active #screen-frame { width: min(100cqw, 150cqh); }
@@ -1023,7 +1017,7 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
     background-size: calc(100% / 240) calc(100% / 160);
   }
   @media (orientation: landscape) {
-    #hud-badges { top: calc(max(10px, env(safe-area-inset-top, 0px)) + 31px); }
+    #hud-badges { top: calc(max(10px, env(safe-area-inset-top, 0px)) + 49px); }
     body.gamepad-active #hud-badges { top: max(10px, env(safe-area-inset-top)); }
   }
 
@@ -1034,7 +1028,6 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
     <!-- Top Screen Stage -->
     <div id="screen-stage">
       <div id="hud-badges">
-        <span id="badge-ff" class="hud-pill ff">2x</span>
         <span id="badge-fps" class="hud-pill">60 FPS</span>
       </div>
       <div id="screen-frame">
@@ -1054,7 +1047,9 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
     <div id="controller-deck">
       <div id="shoulder-bar">
         <div class="btn-shoulder left" data-btn="l">L</div>
-        <button class="shoulder-notch" id="btn-fast-toggle" aria-label="切换 2 倍快进" aria-pressed="false"><span class="delta-wordmark">DELTA</span></button>
+        <button class="speed-control" id="btn-fast-toggle" type="button">
+          <span id="speed-label">速度 1×</span><span class="speed-cycle" aria-hidden="true">↻</span>
+        </button>
         <div class="btn-shoulder right" data-btn="r">R</div>
       </div>
 
@@ -1176,9 +1171,7 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
       <div class="menu-section">
         <div class="menu-label">运行速度</div>
         <div class="grid-3">
-          <button class="secondary-btn" data-speed="1">1x 原速</button>
-          <button class="secondary-btn" data-speed="2">2x 快进</button>
-          <button class="secondary-btn" data-speed="3">3x 极速</button>
+          ${SPEEDS.map((speed) => `<button class="secondary-btn" data-speed="${speed}">${speed}×</button>`).join("")}
         </div>
       </div>
 
@@ -1265,9 +1258,10 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   const KEY_LIST = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
   const WASM_SAVE_LEN = ${BATTERY_BYTES};
   const FRAME_MS = 1000 * 280896 / 16777216;
+  const SPEEDS = ${JSON.stringify(SPEEDS)};
   const AUDIO_BLOCK_SIZE = 1024;
-  const AUDIO_TARGET = 2 * AUDIO_BLOCK_SIZE;
-  const AUDIO_FIFO_MAXLEN = 4900;
+  const AUDIO_QUEUE_LIMIT = 4900;
+  const AUDIO_FIFO_MAXLEN = AUDIO_QUEUE_LIMIT * Math.max(...SPEEDS);
 
   const prefs = Object.assign(${JSON.stringify(DEFAULT_PREFS)}, INITIAL_PREFS);
   let isWasmReady = false;
@@ -1302,7 +1296,6 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   const progressFill = document.getElementById("progress-fill");
   const toastEl = document.getElementById("toast");
   const badgeFps = document.getElementById("badge-fps");
-  const badgeFf = document.getElementById("badge-ff");
 
   // Audio ring buffer
   let audioCtx = null;
@@ -1400,26 +1393,36 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
         const outR = ev.outputBuffer.getChannelData(1);
         outL.fill(0);
         outR.fill(0);
-        if (!isRunning || pageHidden || !prefs.soundEnabled || speedMultiplier !== 1) return;
+        if (!isRunning || pageHidden || !prefs.soundEnabled) return;
+        const rate = speedMultiplier;
+        const target = 2 * AUDIO_BLOCK_SIZE * rate;
         if (!audioReady) {
-          if (audioCnt < AUDIO_TARGET) return;
+          if (audioCnt < target) return;
           audioReady = true;
         }
-        const step = audioInputStep(audioCnt, AUDIO_TARGET);
+        const step = rate * audioInputStep(audioCnt, target);
         for (let i = 0; i < outL.length; i++) {
-          if (audioCnt < 2) {
+          const phase = audioPhase + step;
+          const used = Math.floor(phase);
+          if (audioCnt < Math.max(rate + 1, used)) {
             audioReady = false;
             audioPhase = audioGain = 0;
             break;
           }
-          const next = (audioHead + 1) % AUDIO_FIFO_MAXLEN;
+          let left = 0;
+          let right = 0;
+          // Average adjacent source samples at 2× and 3× before decimating.
+          for (let sample = 0; sample < rate; sample++) {
+            const index = (audioHead + sample) % AUDIO_FIFO_MAXLEN;
+            const next = (index + 1) % AUDIO_FIFO_MAXLEN;
+            left += audioFifoL[index] + (audioFifoL[next] - audioFifoL[index]) * audioPhase;
+            right += audioFifoR[index] + (audioFifoR[next] - audioFifoR[index]) * audioPhase;
+          }
           audioGain = Math.min(1, audioGain + 1 / 64);
-          const gain = Math.min(audioGain, (audioCnt - 1) / 64) / 32768;
-          outL[i] = (audioFifoL[audioHead] + (audioFifoL[next] - audioFifoL[audioHead]) * audioPhase) * gain;
-          outR[i] = (audioFifoR[audioHead] + (audioFifoR[next] - audioFifoR[audioHead]) * audioPhase) * gain;
-          audioPhase += step;
-          const used = Math.floor(audioPhase);
-          audioPhase -= used;
+          const gain = Math.min(audioGain, (audioCnt - rate) / (64 * rate)) / (32768 * rate);
+          outL[i] = left * gain;
+          outR[i] = right * gain;
+          audioPhase = phase - used;
           audioHead = (audioHead + used) % AUDIO_FIFO_MAXLEN;
           audioCnt -= used;
         }
@@ -1433,12 +1436,12 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
 
   // Global callback required by 44gba.wasm
   window.writeAudio = function(ptr, frames) {
-    if (!audioCtx || audioCtx.state !== "running" || pageHidden || !prefs.soundEnabled || speedMultiplier > 1) return;
+    if (!audioCtx || audioCtx.state !== "running" || pageHidden || !prefs.soundEnabled) return;
     if (!wasmAudioBuf || wasmAudioBuf.byteOffset !== ptr || wasmAudioBuf.length !== frames * 2 ||
         wasmAudioBuf.buffer !== window.Module.HEAPU8.buffer) {
       wasmAudioBuf = new Int16Array(window.Module.HEAPU8.buffer, ptr, frames * 2);
     }
-    const overflow = Math.max(0, audioCnt + frames - AUDIO_FIFO_MAXLEN);
+    const overflow = Math.max(0, audioCnt + frames - AUDIO_QUEUE_LIMIT * speedMultiplier);
     audioHead = (audioHead + overflow) % AUDIO_FIFO_MAXLEN;
     audioCnt -= overflow;
     let tail = (audioHead + audioCnt) % AUDIO_FIFO_MAXLEN;
@@ -2120,15 +2123,22 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
 
   // ===== Menu UI =====
   const fastToggle = document.getElementById("btn-fast-toggle");
+  const speedLabel = document.getElementById("speed-label");
+  function nextSpeed() {
+    return SPEEDS[(SPEEDS.indexOf(speedMultiplier) + 1) % SPEEDS.length];
+  }
+
   function setSpeed(value) {
+    if (speedMultiplier === value) return;
     speedMultiplier = value;
     nextFrameAt = null;
     resetAudio();
+    ensureAudio();
     haptic("selection");
     syncMenuUi();
   }
 
-  fastToggle.addEventListener("click", () => setSpeed(speedMultiplier === 1 ? 2 : 1));
+  fastToggle.addEventListener("click", () => setSpeed(nextSpeed()));
   document.getElementById("btn-pad-menu").addEventListener("click", openMenu);
   document.getElementById("btn-show-touch").addEventListener("click", () => showTouchControls(true));
 
@@ -2148,9 +2158,9 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   function syncMenuUi() {
     document.body.setAttribute("data-skin", prefs.skin);
     badgeFps.classList.toggle("visible", !!prefs.showFps);
-    badgeFf.classList.toggle("visible", speedMultiplier > 1);
-    badgeFf.textContent = speedMultiplier + "x";
-    fastToggle.setAttribute("aria-pressed", String(speedMultiplier > 1));
+    speedLabel.textContent = "速度 " + speedMultiplier + "×";
+    fastToggle.classList.toggle("active", speedMultiplier > 1);
+    fastToggle.setAttribute("aria-label", speedLabel.textContent + "，点按切换到 " + nextSpeed() + "×");
     canvas.parentElement.classList.toggle("lcd-grid", prefs.lcdGrid);
     document.querySelectorAll("[data-pref]").forEach((button) => {
       const active = prefs[button.dataset.pref];
