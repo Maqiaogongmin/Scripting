@@ -41,8 +41,10 @@ export interface SaveState {
     heMastery: number
   }
   auxSlots: number[]
+  buildingRatios: number[]
   unlockedSkills: Record<SkillId, boolean>
   soundEnabled: boolean
+  bgmEnabled: boolean
   bestScore: number
 }
 
@@ -52,7 +54,7 @@ export const DEFAULT_SAVE: SaveState = {
   version: 1,
   level: 1,
   maxUnlockedLevel: 1,
-  silver: 140,
+  silver: 120,
   gold: 2,
   upgrades: {
     firepower: 1,
@@ -62,7 +64,8 @@ export const DEFAULT_SAVE: SaveState = {
     energyRegen: 1,
     heMastery: 1,
   },
-  auxSlots: [1, 0, 0, 0],
+  auxSlots: [0, 0, 0, 0],
+  buildingRatios: [1, 1, 1, 1],
   unlockedSkills: {
     emp: true,
     shield: false,
@@ -70,6 +73,7 @@ export const DEFAULT_SAVE: SaveState = {
     nuke: false,
   },
   soundEnabled: true,
+  bgmEnabled: true,
   bestScore: 0,
 }
 
@@ -80,20 +84,20 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     shortLabel: "AP",
     cooldown: 0.22,
     damage: 17,
-    speed: 680,
+    speed: 700,
     splashRadius: 0,
     color: "#38BDF8",
     accent: "#E0F2FE",
-    antiAirBonus: 1.4,
+    antiAirBonus: 1.45,
   },
   he: {
     id: "he",
     name: "重型高爆炮",
     shortLabel: "HE",
     cooldown: 0.65,
-    damage: 45,
+    damage: 46,
     speed: 470,
-    splashRadius: 72,
+    splashRadius: 74,
     color: "#FB923C",
     accent: "#FEF08A",
     antiAirBonus: 0.85,
@@ -110,7 +114,7 @@ export const SKILLS: SkillDef[] = [
     unlockLevel: 1,
     goldUnlockCost: 0,
     color: "#38BDF8",
-    description: "对战场释放电磁冲击波，造成伤害并麻痹减速敌军 3.5 秒。",
+    description: "对战场释放电磁冲击波，造成伤害、击碎装甲盾车护盾并麻痹减速 3.5 秒。",
   },
   {
     id: "shield",
@@ -121,7 +125,7 @@ export const SKILLS: SkillDef[] = [
     unlockLevel: 2,
     goldUnlockCost: 2,
     color: "#22D3EE",
-    description: "立即补满前沿防护罩并进入 4.5 秒强化扩宽态，吸收全部炮弹。",
+    description: "立即补满前沿防护罩并进入 4.5 秒强化扩宽态，吸收全部导弹。",
   },
   {
     id: "airstrike",
