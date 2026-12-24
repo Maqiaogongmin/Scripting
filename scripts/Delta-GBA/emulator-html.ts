@@ -1,5 +1,6 @@
-import { audioInputStep, buildGbaColorTable } from "./playback"
+import { audioInputStep, buildGbaColorTable, createTempoStretcher } from "./playback"
 import { EMU_JS_SOURCE, EMU_WASM_BASE64 } from "./emu-core"
+import { LIBRARY_SORTS, sortLibrary } from "./library"
 import { BATTERY_BYTES, DEFAULT_PREFS, readRomGameId, type EmulatorPrefs } from "./storage-bridge"
 
 const SPEEDS = [1, 2, 3]
@@ -693,11 +694,10 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
     max-height: 86vh;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    background: #171324;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 22px;
-    padding: 18px;
-    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
+    background: #18171d;
+    border: 0;
+    border-radius: 20px;
+    padding: 20px;
     touch-action: pan-y;
   }
 
@@ -722,8 +722,9 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   }
 
   .icon-close {
-    width: 32px;
-    height: 32px;
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
     border-radius: 50%;
     border: none;
     background: rgba(255, 255, 255, 0.12);
@@ -738,12 +739,11 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
     padding: 13px 16px;
     border-radius: 14px;
     border: none;
-    background: linear-gradient(135deg, #8B2CF5 0%, #6A11D8 100%);
+    background: #7539cc;
     color: #FFFFFF;
     font-size: 15px;
     font-weight: 600;
     cursor: pointer;
-    box-shadow: 0 6px 18px rgba(123, 44, 191, 0.4);
   }
 
   .primary-btn:active {
@@ -751,9 +751,10 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   }
 
   .secondary-btn {
+    min-height: 42px;
     padding: 10px 12px;
     border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    border: 0;
     background: rgba(255, 255, 255, 0.07);
     color: #F3EEFF;
     font-size: 13px;
@@ -768,19 +769,17 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
 
   .secondary-btn.active {
     background: rgba(139, 44, 245, 0.35);
-    border-color: #A56BFF;
     color: #FFFFFF;
   }
 
   .secondary-btn.danger {
     color: #FF8A8A;
-    border-color: rgba(255, 110, 110, 0.28);
   }
 
   #library-overlay {
     display: block;
     overflow: auto;
-    background: radial-gradient(ellipse at 15% 0%, #261a3d, transparent 48%), #100e16;
+    background: #121117;
     padding: max(26px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right))
       max(30px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
     touch-action: pan-y;
@@ -789,46 +788,49 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   #library-overlay.hidden { display: none; }
   .library-content { max-width: 1100px; margin: 0 auto; }
   .library-header { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
-  .library-heading { font-size: clamp(27px, 5vw, 44px); margin: 0; letter-spacing: -0.045em; }
+  .library-heading { font-size: clamp(26px, 4vw, 36px); margin: 0; letter-spacing: -0.035em; }
   .library-tools { display: flex; align-items: center; gap: 8px; }
-  .library-tools .primary-btn { width: auto; white-space: nowrap; box-shadow: none; }
-  .library-tools .icon-close { flex: 0 0 32px; }
-  .library-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; }
+  .library-tools .primary-btn { width: auto; white-space: nowrap; }
+  .library-filters { display: flex; gap: 8px; margin: 20px 0 0; }
+  .library-filters[hidden], #core-status:empty { display: none; }
+  #core-status { margin: 18px 0 0; }
 
-  #library-search {
-    width: min(220px, 52%);
-    background: #211a2b;
-    border: 1px solid #484051;
+  .library-filters > * {
+    background: #23212a;
+    border: 0;
     color: #fff;
     border-radius: 10px;
-    min-height: 38px;
-    padding: 7px 10px;
+    min-height: 44px;
+    padding: 8px 12px;
     font: inherit;
     font-size: 14px;
+  }
+  #library-search {
+    min-width: 0;
+    flex: 1;
     user-select: text;
     -webkit-user-select: text;
   }
+  #library-sort { max-width: 48%; color-scheme: dark; cursor: pointer; }
 
   .rom-list {
     margin: 14px 0 0;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
-    gap: 14px;
+    gap: 20px 16px;
   }
 
   .rom-item {
-    --card-ink: #c6aae9;
     min-width: 0;
-    background: #1c1727;
-    border: 1px solid #3a2e47;
-    border-radius: 16px;
-    overflow: hidden;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
   }
-
-  .rom-item:nth-child(3n+2) { --card-ink: #8bc6cc; }
-  .rom-item:nth-child(3n+3) { --card-ink: #e4b696; }
-  .rom-item:focus-within { border-color: var(--card-ink); }
-  .rom-main { color: inherit; background: none; border: 0; padding: 0; width: 100%; text-align: left; cursor: pointer; }
+  .rom-main {
+    grid-column: 1 / -1; grid-row: 1;
+    color: inherit; background: none; border: 0; border-radius: 10px; padding: 0;
+    font: inherit; text-align: left; cursor: pointer;
+  }
+  .rom-main:hover .rom-cover { filter: brightness(1.12); }
 
   .rom-cover {
     aspect-ratio: 3 / 2;
@@ -837,53 +839,64 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
     position: relative;
     isolation: isolate;
     overflow: hidden;
-    background: linear-gradient(145deg, var(--card-ink), #241d36 85%);
+    background: #292333;
+    border-radius: 10px;
   }
 
   .rom-cover img, .state-preview { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
   .rom-cover img { position: absolute; inset: 0; }
 
   .cartridge {
-    width: 55%;
-    height: 65%;
+    width: 38%;
+    height: 47%;
+    border-radius: 6px 6px 11px 11px;
+    background: #443853;
     display: grid;
     place-items: center;
-    border-radius: 9px 9px 17px 17px;
-    background: #241e32;
-    color: var(--card-ink);
-    box-shadow: inset 0 0 0 2px #ffffff28, 0 8px 22px #09060e65;
-    letter-spacing: .14em;
-    font-size: clamp(13px, 3vw, 19px);
-    font-weight: 800;
   }
-
-  .cartridge::after { content: ""; width: 62%; height: 3px; border-radius: 2px; background: #ffffff18; }
-  .rom-name { display: block; font-size: 15px; font-weight: 700; margin: 11px 11px 5px; overflow-wrap: anywhere; }
-  .rom-meta { color: #b9afc6; font-size: 11px; margin: 0 11px 9px; }
-  .rom-actions { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 8px 8px 11px; }
-  .rom-battery { color: #b9afc6; font-size: 11px; }
-  .rom-actions .secondary-btn { padding: 8px; white-space: nowrap; }
+  .cartridge::after { content: ""; width: 60%; height: 42%; border-radius: 3px; background: #5e4d72; }
+  .rom-caption {
+    display: flex; flex-direction: column; justify-content: center; gap: 2px;
+    min-height: 56px; padding: 6px 46px 6px 1px;
+  }
+  .rom-name {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow: hidden; overflow-wrap: anywhere; font-size: 15px; font-weight: 650; line-height: 1.22;
+  }
+  .rom-pin { color: #cdc0df; font-size: 11px; }
+  .rom-more { grid-column: 2; grid-row: 1; align-self: end; margin-bottom: 6px; font-size: 21px; background: none; }
+  .rom-more:hover { background: #23212a; }
   .rom-list > .empty-state { grid-column: 1 / -1; }
+
+  #game-actions {
+    position: fixed; inset: auto 0 max(16px, env(safe-area-inset-bottom));
+    width: min(360px, calc(100% - 28px)); margin: 0 auto; color: inherit;
+  }
+  #game-actions::backdrop { background: #0009; }
+  #game-actions-title { overflow-wrap: anywhere; }
+  .game-action-list { display: grid; gap: 8px; }
 
   #saves-overlay { z-index: 45; }
   #saves-overlay .sheet { max-width: 520px; }
   .save-block { margin-top: 18px; }
   .save-block h3 { font-size: 15px; margin: 0 0 7px; }
   .save-block p { font-size: 13px; color: #b9afc6; margin: 0 0 9px; }
+  .save-block p:empty, .state-list:empty { display: none; }
   .save-actions { display: flex; flex-wrap: wrap; gap: 7px; }
-  .state-list { display: grid; gap: 8px; margin: 10px 0; }
-  .state-item { display: flex; align-items: center; gap: 7px; background: #241d30; border-radius: 12px; padding: 6px; }
+  .state-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 10px 0; }
+  .state-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
   .state-load {
+    grid-column: 1 / -1; grid-row: 1; display: grid; gap: 6px; padding: 0;
     background: none; border: 0; color: #fff; text-align: left; cursor: pointer;
-    display: flex; flex: 1; align-items: center; gap: 10px; padding: 0; min-width: 0;
   }
-  .state-thumb { width: 84px; aspect-ratio: 3 / 2; overflow: hidden; border-radius: 7px; background: #18131f; flex-shrink: 0; }
-  .state-date { font-size: 13px; overflow-wrap: anywhere; }
-  .state-restore { display: block; color: #d2b5ff; font-size: 11px; margin-top: 4px; }
+  .state-thumb { display: block; aspect-ratio: 3 / 2; overflow: hidden; border-radius: 8px; background: #23212a; }
+  .state-date { display: flex; align-items: center; min-height: 42px; padding-right: 52px; font-size: 12px; overflow-wrap: anywhere; }
+  #resume-slot .state-date { padding: 0; }
+  .state-remove { grid-column: 2; grid-row: 1; background: none; }
   #saves-overlay button:disabled { opacity: .45; cursor: default; }
 
   @media (max-width: 480px) {
-    .rom-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .rom-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; }
     #library-overlay { padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
     .library-tools .primary-btn { padding-inline: 11px; }
   }
@@ -901,13 +914,13 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   }
 
   .menu-label {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    color: rgba(255, 255, 255, 0.48);
+    font-size: 13px;
+    font-weight: 600;
+    color: #c6c2cf;
     margin-bottom: 8px;
-    text-transform: uppercase;
   }
+  .menu-details { margin-top: 14px; }
+  .menu-details summary { padding: 10px 2px; color: #e6e2ec; font-size: 14px; cursor: pointer; }
 
   .grid-2 {
     display: grid;
@@ -1114,43 +1127,57 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
       <header class="library-header">
         <h1 class="library-heading">游戏库</h1>
         <div class="library-tools">
-          <button class="primary-btn" id="btn-import-rom">＋ 导入游戏</button>
+          <button class="primary-btn" id="btn-import-rom">导入游戏</button>
           <button class="icon-close" id="btn-close-lib" aria-label="返回正在玩的游戏" hidden>×</button>
         </div>
       </header>
       <input type="file" id="fallback-file-input" accept=".gba" hidden />
-      <div class="library-meta">
-        <div class="sheet-sub" id="core-status" role="status">正在启动 GBA 内核…</div>
-        <input type="search" id="library-search" placeholder="搜索游戏" aria-label="搜索游戏" hidden />
+      <div id="library-filters" class="library-filters" hidden>
+        <input type="search" id="library-search" placeholder="搜索游戏" aria-label="搜索游戏" />
+        <select id="library-sort" aria-label="游戏排序">
+          ${LIBRARY_SORTS.map(({ id, label }) => `<option value="${id}">${label}</option>`).join("")}
+        </select>
       </div>
+      <p class="sheet-sub" id="core-status" role="status">正在载入游戏库…</p>
       <div class="rom-list" id="rom-list"></div>
     </div>
   </section>
 
+  <dialog id="game-actions" class="sheet" aria-labelledby="game-actions-title">
+    <header class="sheet-header">
+      <h2 id="game-actions-title" class="sheet-title"></h2>
+      <button class="icon-close" id="btn-close-game-actions" aria-label="关闭游戏管理">×</button>
+    </header>
+    <div class="game-action-list">
+      <button id="btn-pin-game" class="secondary-btn"></button>
+      <button id="btn-delete-game" class="secondary-btn danger">删除游戏</button>
+    </div>
+  </dialog>
+
   <section id="saves-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="saves-title">
     <div class="sheet">
       <header class="sheet-header">
-        <h2 id="saves-title" class="sheet-title">存档</h2>
-        <button class="icon-close" id="btn-close-saves" aria-label="关闭存档">×</button>
+        <h2 id="saves-title" class="sheet-title">读取存档</h2>
+        <button class="icon-close" id="btn-close-saves" aria-label="返回游戏菜单">×</button>
       </header>
+      <div id="resume-block" class="save-block" hidden>
+        <h3>上次离开处</h3>
+        <div id="resume-slot" class="state-list"></div>
+      </div>
       <div class="save-block">
         <h3>即时存档</h3>
-        <p id="states-caption">回到保存时的画面。</p>
-        <button id="btn-create-state" class="primary-btn" hidden>保存当前画面</button>
+        <p id="states-caption"></p>
         <div id="state-list" class="state-list"></div>
       </div>
       <div class="save-block">
         <h3>游戏内存档 (.sav)</h3>
-        <p id="battery-caption">在游戏菜单里记录进度后，存档会出现在这里。</p>
+        <p id="battery-caption"></p>
         <div class="save-actions">
-          <button id="btn-load-battery" class="secondary-btn">从游戏内存档启动</button>
+          <button id="btn-load-battery" class="secondary-btn">从游戏内存档重启</button>
           <button id="btn-import-battery" class="secondary-btn">导入 .sav</button>
           <button id="btn-export-battery" class="secondary-btn">导出 .sav</button>
           <button id="btn-export-backup" class="secondary-btn" hidden>导出读档前备份</button>
         </div>
-      </div>
-      <div class="save-block">
-        <button id="btn-remove-game" class="secondary-btn danger" hidden>从游戏库移除</button>
       </div>
     </div>
   </section>
@@ -1159,14 +1186,15 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   <div id="menu-overlay" class="overlay hidden">
     <div class="sheet">
       <div class="sheet-header">
-        <div>
-          <h2 class="sheet-title" id="menu-game-title">Delta GBA</h2>
-          <div class="sheet-sub" id="menu-game-sub">游戏已暂停</div>
-        </div>
-        <button class="icon-close" id="btn-resume-top" title="继续">×</button>
+        <h2 class="sheet-title" id="menu-game-title">Delta GBA</h2>
       </div>
 
       <button class="primary-btn" id="btn-resume">继续游戏</button>
+
+      <div class="menu-section grid-2">
+        <button class="secondary-btn" id="btn-quick-state">保存当前画面</button>
+        <button class="secondary-btn" id="btn-open-saves">读取存档</button>
+      </div>
 
       <div class="menu-section">
         <div class="menu-label">运行速度</div>
@@ -1175,63 +1203,54 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
         </div>
       </div>
 
-      <div class="menu-section">
-        <div class="menu-label">存档</div>
-        <div class="grid-2">
-          <button class="secondary-btn" id="btn-quick-state">保存当前画面</button>
-          <button class="secondary-btn" id="btn-open-saves">查看存档</button>
+      <details class="menu-details">
+        <summary>模拟器设置</summary>
+        <div class="menu-section">
+          <div class="menu-label">掌机皮肤</div>
+          <div class="grid-4">
+            <button class="secondary-btn" data-skin-opt="purple">经典紫</button>
+            <button class="secondary-btn" data-skin-opt="silver">银色 SP</button>
+            <button class="secondary-btn" data-skin-opt="midnight">午夜黑</button>
+            <button class="secondary-btn" data-skin-opt="atomic">透明紫</button>
+          </div>
         </div>
-      </div>
 
-      <div class="menu-section">
-        <div class="menu-label">掌机皮肤</div>
-        <div class="grid-4">
-          <button class="secondary-btn" data-skin-opt="purple">经典紫</button>
-          <button class="secondary-btn" data-skin-opt="silver">银色SP</button>
-          <button class="secondary-btn" data-skin-opt="midnight">午夜黑</button>
-          <button class="secondary-btn" data-skin-opt="atomic">透明紫</button>
+        <div class="menu-section grid-3">
+          <button class="secondary-btn" id="btn-toggle-sound">声音</button>
+          <button class="secondary-btn" id="btn-toggle-haptics">震动</button>
+          <button class="secondary-btn" id="btn-toggle-fps">帧率</button>
         </div>
-      </div>
 
-      <div class="menu-section">
-        <div class="menu-label">选项</div>
-        <div class="grid-3">
-          <button class="secondary-btn" id="btn-toggle-sound">声音：开</button>
-          <button class="secondary-btn" id="btn-toggle-haptics">震动：开</button>
-          <button class="secondary-btn" id="btn-toggle-fps">帧率：关</button>
+        <div class="menu-section">
+          <div class="menu-label">画面</div>
+          <div class="grid-2">
+            <button class="secondary-btn" data-pref="lcdGrid">LCD 网格</button>
+            <button class="secondary-btn" data-pref="gbaColor">GBA 色彩</button>
+          </div>
         </div>
-      </div>
 
-      <div class="menu-section">
-        <div class="menu-label">画面</div>
-        <div class="grid-2">
-          <button class="secondary-btn" data-pref="lcdGrid">LCD 网格</button>
-          <button class="secondary-btn" data-pref="gbaColor">GBA 色彩</button>
+        <div class="menu-section">
+          <div class="menu-label">按键锁定</div>
+          <div class="grid-3">
+            <button class="secondary-btn" data-hold="a">锁定 A</button>
+            <button class="secondary-btn" data-hold="b">锁定 B</button>
+            <button class="secondary-btn" data-pref="doubleTapHold">双击锁定</button>
+          </div>
         </div>
-      </div>
-
-      <div class="menu-section">
-        <div class="menu-label">按键锁定</div>
-        <div class="grid-3">
-          <button class="secondary-btn" data-hold="a">锁定 A</button>
-          <button class="secondary-btn" data-hold="b">锁定 B</button>
-          <button class="secondary-btn" data-pref="doubleTapHold">双击锁定</button>
-        </div>
-        <button class="secondary-btn" id="btn-show-touch" hidden>显示触控按键</button>
-      </div>
-
-      <div class="menu-section">
-        <div class="menu-label">金手指（GameShark / CodeBreaker）</div>
-        <textarea id="cheat-input" class="cheat-box" placeholder="每行一条，例如：&#10;82025840 0044"></textarea>
+      </details>
+      <button class="secondary-btn" id="btn-show-touch" hidden>显示触控按键</button>
+      <details class="menu-details">
+        <summary>金手指</summary>
+        <textarea id="cheat-input" class="cheat-box" aria-label="金手指代码" placeholder="每行一条，例如：&#10;82025840 0044"></textarea>
         <div class="grid-2" style="margin-top:8px">
           <button class="secondary-btn" id="btn-save-cheats">保存并应用</button>
           <button class="secondary-btn" id="btn-reset-game">重启当前游戏</button>
         </div>
-      </div>
+      </details>
 
       <div class="menu-section">
         <div class="grid-2">
-          <button class="secondary-btn" id="btn-open-library">切换游戏</button>
+          <button class="secondary-btn" id="btn-open-library">返回游戏库</button>
           <button class="secondary-btn danger" id="btn-exit-app">退出模拟器</button>
         </div>
       </div>
@@ -1254,12 +1273,15 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   const WASM_BASE64 = ${JSON.stringify(EMU_WASM_BASE64)};
   const romGameId = ${readRomGameId.toString()};
   const audioInputStep = ${audioInputStep.toString()};
+  const createTempoStretcher = ${createTempoStretcher.toString()};
   const buildGbaColorTable = ${buildGbaColorTable.toString()};
+  const sortLibrary = ${sortLibrary.toString()};
   const KEY_LIST = ["a", "b", "select", "start", "right", "left", "up", "down", "r", "l"];
   const WASM_SAVE_LEN = ${BATTERY_BYTES};
   const FRAME_MS = 1000 * 280896 / 16777216;
   const SPEEDS = ${JSON.stringify(SPEEDS)};
   const AUDIO_BLOCK_SIZE = 1024;
+  const TEMPO_HOP = AUDIO_BLOCK_SIZE / 2;
   const AUDIO_QUEUE_LIMIT = 4900;
   const AUDIO_FIFO_MAXLEN = AUDIO_QUEUE_LIMIT * Math.max(...SPEEDS);
 
@@ -1302,6 +1324,7 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   let scriptNode = null;
   const audioFifoL = new Int16Array(AUDIO_FIFO_MAXLEN);
   const audioFifoR = new Int16Array(AUDIO_FIFO_MAXLEN);
+  const tempo = createTempoStretcher(TEMPO_HOP);
   let audioHead = 0;
   let audioCnt = 0;
   let audioPhase = 0;
@@ -1362,16 +1385,11 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
     return btoa(parts.join(""));
   }
 
-  function formatBytes(bytes) {
-    if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
-    if (bytes >= 1024) return (bytes / 1024).toFixed(0) + " KB";
-    return bytes + " B";
-  }
-
   // ===== Audio =====
   function resetAudio() {
     audioHead = audioCnt = audioPhase = audioGain = 0;
     audioReady = false;
+    tempo.reset();
   }
 
   function ensureAudio() {
@@ -1400,26 +1418,42 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
           if (audioCnt < target) return;
           audioReady = true;
         }
-        const step = rate * audioInputStep(audioCnt, target);
+        const step = audioInputStep(audioCnt, target);
+        if (rate > 1) {
+          for (let offset = 0; offset < outL.length; offset += TEMPO_HOP) {
+            const phase = audioPhase + rate * TEMPO_HOP * step;
+            const used = Math.floor(phase);
+            if (audioCnt < Math.max(tempo.requiredFrames, used)) {
+              audioReady = false;
+              audioPhase = audioGain = 0;
+              tempo.reset();
+              break;
+            }
+            tempo.render(audioFifoL, audioFifoR, audioHead, outL, outR, offset);
+            for (let i = offset; i < offset + TEMPO_HOP && audioGain < 1; i++) {
+              audioGain = Math.min(1, audioGain + 1 / 64);
+              outL[i] *= audioGain;
+              outR[i] *= audioGain;
+            }
+            audioPhase = phase - used;
+            audioHead = (audioHead + used) % AUDIO_FIFO_MAXLEN;
+            audioCnt -= used;
+          }
+          return;
+        }
         for (let i = 0; i < outL.length; i++) {
           const phase = audioPhase + step;
           const used = Math.floor(phase);
-          if (audioCnt < Math.max(rate + 1, used)) {
+          if (audioCnt < 2) {
             audioReady = false;
             audioPhase = audioGain = 0;
             break;
           }
-          let left = 0;
-          let right = 0;
-          // Average adjacent source samples at 2× and 3× before decimating.
-          for (let sample = 0; sample < rate; sample++) {
-            const index = (audioHead + sample) % AUDIO_FIFO_MAXLEN;
-            const next = (index + 1) % AUDIO_FIFO_MAXLEN;
-            left += audioFifoL[index] + (audioFifoL[next] - audioFifoL[index]) * audioPhase;
-            right += audioFifoR[index] + (audioFifoR[next] - audioFifoR[index]) * audioPhase;
-          }
+          const next = (audioHead + 1) % AUDIO_FIFO_MAXLEN;
+          const left = audioFifoL[audioHead] + (audioFifoL[next] - audioFifoL[audioHead]) * audioPhase;
+          const right = audioFifoR[audioHead] + (audioFifoR[next] - audioFifoR[audioHead]) * audioPhase;
           audioGain = Math.min(1, audioGain + 1 / 64);
-          const gain = Math.min(audioGain, (audioCnt - rate) / (64 * rate)) / (32768 * rate);
+          const gain = Math.min(audioGain, (audioCnt - 1) / 64) / 32768;
           outL[i] = left * gain;
           outR[i] = right * gain;
           audioPhase = phase - used;
@@ -1670,8 +1704,6 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
 
   function resumeGame() {
     if (!currentGame) return;
-    selectedGame = null;
-    libraryOverlay.inert = menuOverlay.inert = false;
     savesOverlay.classList.add("hidden");
     placeholder.classList.add("hidden");
     libraryOverlay.classList.add("hidden");
@@ -1738,8 +1770,10 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
         savedState = null;
       }
     }
-    prefs.lastRom = game.fileName;
-    callNative("setPrefs", { lastRom: game.fileName }).catch(() => {});
+    if (prefs.recentRoms[0] !== game.fileName) {
+      prefs.recentRoms = [game.fileName, ...prefs.recentRoms.filter(name => name !== game.fileName)];
+      callNative("setPrefs", { recentRoms: prefs.recentRoms }).catch(() => {});
+    }
     resumeGame();
     showToast(savedState
       ? (fallback ? "已回到上次离开处" : "已读取即时存档")
@@ -1795,6 +1829,10 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
 
   // ===== Library =====
   const librarySearch = document.getElementById("library-search");
+  const librarySort = document.getElementById("library-sort");
+  const gameActions = document.getElementById("game-actions");
+  const pinGame = document.getElementById("btn-pin-game");
+  let managedGame = null;
   let games = [];
 
   function coverImage(base64, className) {
@@ -1838,17 +1876,45 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
     return el;
   }
 
+  function openGameActions(game, trigger) {
+    if (gameActions.open || isLoadingRom) return;
+    managedGame = game;
+    document.getElementById("game-actions-title").textContent = game.displayName;
+    pinGame.textContent = prefs.pinnedRoms.includes(game.fileName) ? "取消置顶" : "置顶";
+    trigger.focus({ preventScroll: true });
+    gameActions.showModal();
+    haptic("selection");
+  }
+
+  function bindCoverHold(cover, action) {
+    let timer;
+    let startX, startY;
+    const cancel = () => clearTimeout(timer);
+    cover.addEventListener("pointerdown", event => {
+      if (!event.isPrimary || event.pointerType === "mouse") return;
+      startX = event.clientX;
+      startY = event.clientY;
+      timer = setTimeout(action, 500);
+    });
+    cover.addEventListener("pointermove", event => {
+      if (event.isPrimary && Math.hypot(event.clientX - startX, event.clientY - startY) > 10) cancel();
+    });
+    for (const name of ["pointerup", "pointercancel", "pointerleave"]) cover.addEventListener(name, cancel);
+  }
+
   function renderLibrary() {
     const listEl = document.getElementById("rom-list");
     const query = librarySearch.value.trim().toLocaleLowerCase();
-    const visible = games.filter(game => game.displayName.toLocaleLowerCase().includes(query));
+    const matching = games.filter(game => game.displayName.toLocaleLowerCase().includes(query));
+    const visible = sortLibrary(matching, prefs.librarySort, prefs.pinnedRoms, prefs.recentRoms);
     releasePreviews(listEl);
     listEl.replaceChildren();
-    librarySearch.hidden = games.length < 2;
+    document.getElementById("library-filters").hidden = games.length < 2;
+    librarySort.value = prefs.librarySort;
     if (!visible.length) {
       const empty = document.createElement("p");
       empty.className = "empty-state";
-      empty.textContent = query ? "找不到匹配的游戏。" : "导入本机的 .gba 文件，开始游玩。";
+      empty.textContent = query ? "找不到匹配的游戏。" : "导入 .gba 文件即可游玩。";
       listEl.append(empty);
       return;
     }
@@ -1857,6 +1923,7 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
       const card = document.createElement("article");
       card.className = "rom-item";
       const play = button("", () => {
+        if (gameActions.open) return;
         ensureAudio();
         haptic("selection");
         const stateId = currentGame?.fileName === game.fileName ? undefined : game.resume?.id;
@@ -1868,28 +1935,35 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
       cover.className = "rom-cover";
       const cartridge = document.createElement("span");
       cartridge.className = "cartridge";
-      cartridge.textContent = "GBA";
       cartridge.setAttribute("aria-hidden", "true");
       cover.append(cartridge);
       if (game.previewId) observePreview(cover, game.fileName, game.previewId, "library-preview");
       const name = document.createElement("span");
       name.className = "rom-name";
       name.textContent = game.displayName;
-      play.append(cover, name);
-
-      const meta = document.createElement("p");
-      meta.className = "rom-meta";
-      meta.textContent = game.fileName === prefs.lastRom ? "最近玩过 · " + formatBytes(game.size) : formatBytes(game.size);
-
-      const footer = document.createElement("div");
-      footer.className = "rom-actions";
-      const battery = document.createElement("span");
-      battery.className = "rom-battery";
-      battery.textContent = game.resume ? "可继续上次游玩" : game.battery ? "有游戏内存档" : "";
-      const saves = button(game.stateCount ? "存档 " + game.stateCount : "存档", () => openSaves(game));
-      saves.setAttribute("aria-label", "查看 " + game.displayName + " 的存档");
-      footer.append(battery, saves);
-      card.append(play, meta, footer);
+      const caption = document.createElement("span");
+      caption.className = "rom-caption";
+      caption.append(name);
+      if (prefs.pinnedRoms.includes(game.fileName)) {
+        const pin = document.createElement("span");
+        pin.className = "rom-pin";
+        pin.textContent = "已置顶";
+        caption.append(pin);
+      }
+      play.append(cover, caption);
+      const more = button("⋯", () => openGameActions(game, more), "secondary-btn rom-more");
+      more.setAttribute("aria-label", "管理 " + game.displayName);
+      more.setAttribute("aria-haspopup", "dialog");
+      more.dataset.game = game.fileName;
+      const manage = () => {
+        if (cover.isConnected) openGameActions(game, more);
+      };
+      bindCoverHold(cover, manage);
+      card.addEventListener("contextmenu", event => {
+        event.preventDefault();
+        manage();
+      });
+      card.append(play, more);
       listEl.append(card);
     }
   }
@@ -1898,9 +1972,8 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
     const status = document.getElementById("core-status");
     try {
       games = (await callNative("listRoms", {})) || [];
-      games.sort((a, b) => Number(b.fileName === prefs.lastRom) - Number(a.fileName === prefs.lastRom));
       if (games.length < 2) librarySearch.value = "";
-      status.textContent = games.length ? games.length + " 款游戏" : "";
+      status.textContent = "";
       renderLibrary();
     } catch {
       status.textContent = "无法读取游戏库。";
@@ -1908,6 +1981,44 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   }
 
   librarySearch.addEventListener("input", renderLibrary);
+  librarySort.addEventListener("change", () => {
+    prefs.librarySort = librarySort.value;
+    callNative("setPrefs", { librarySort: prefs.librarySort }).catch(() => showToast("无法保存排序方式"));
+    renderLibrary();
+  });
+
+  document.getElementById("btn-close-game-actions").addEventListener("click", () => gameActions.close());
+  pinGame.addEventListener("click", () => {
+    const { fileName } = managedGame;
+    prefs.pinnedRoms = prefs.pinnedRoms.includes(fileName)
+      ? prefs.pinnedRoms.filter(name => name !== fileName) : [...prefs.pinnedRoms, fileName];
+    gameActions.close();
+    callNative("setPrefs", { pinnedRoms: prefs.pinnedRoms }).catch(() => showToast("无法保存置顶设置"));
+    renderLibrary();
+    document.querySelector('[data-game="' + CSS.escape(fileName) + '"]')?.focus({ preventScroll: true });
+  });
+
+  document.getElementById("btn-delete-game").addEventListener("click", async () => {
+    const { fileName } = managedGame;
+    gameActions.close();
+    try {
+      const result = await callNative("deleteRom", { fileName });
+      if (result?.error) throw new Error(result.error);
+      if (!result?.ok) return;
+      if (currentGame?.fileName === fileName) {
+        currentGame = null;
+        document.getElementById("btn-close-lib").hidden = true;
+      }
+      prefs.pinnedRoms = prefs.pinnedRoms.filter(name => name !== fileName);
+      prefs.recentRoms = prefs.recentRoms.filter(name => name !== fileName);
+      games = games.filter(game => game.fileName !== fileName);
+      if (games.length < 2) librarySearch.value = "";
+      renderLibrary();
+      await callNative("setPrefs", { pinnedRoms: prefs.pinnedRoms, recentRoms: prefs.recentRoms });
+    } catch (error) {
+      showToast(error.message);
+    }
+  });
 
   const importButton = document.getElementById("btn-import-rom");
   importButton.addEventListener("click", async () => {
@@ -1957,10 +2068,9 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
 
   // ===== Save picker =====
   const savesOverlay = document.getElementById("saves-overlay");
-  let selectedGame = null;
   let saveActionInProgress = false;
   const stateList = document.getElementById("state-list");
-  const createState = document.getElementById("btn-create-state");
+  const resumeSlot = document.getElementById("resume-slot");
   const loadBattery = document.getElementById("btn-load-battery");
   const exportBattery = document.getElementById("btn-export-battery");
   const exportBackup = document.getElementById("btn-export-backup");
@@ -1974,73 +2084,68 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
 
   async function refreshSaves(game) {
     const saves = await callNative("getSaves", { fileName: game.fileName, gameId: game.gameId });
-    if (!saves || selectedGame !== game) return;
+    if (!saves) throw new Error("无法读取存档");
     const { states, battery, backup, resume } = saves;
     const caption = document.getElementById("battery-caption");
-    caption.textContent = battery
-      ? displayTime(battery.modifiedAt) + " · " + formatBytes(battery.size)
-      : "在游戏菜单里记录进度后，存档会出现在这里。";
-    loadBattery.disabled = exportBattery.disabled = !battery;
+    caption.textContent = battery ? displayTime(battery.modifiedAt) : "还没有游戏内存档。";
+    loadBattery.hidden = exportBattery.hidden = !battery;
     exportBackup.hidden = !backup;
-    document.getElementById("states-caption").textContent = states.length || resume
-      ? "选择要恢复的画面。读取前会备份当前 .sav。"
-      : "还没有即时存档。游玩时打开 MENU 即可保存当前画面。";
+    document.getElementById("states-caption").textContent = states.length ? "" : "还没有手动保存的画面。";
     releasePreviews(stateList);
-    stateList.replaceChildren();
-    const entries = resume ? [{ ...resume, automatic: true }, ...states] : states;
-    for (const state of entries) {
-      const row = document.createElement("div");
-      row.className = "state-item";
-      const restore = button("", () => runSaveAction(() => loadRomByName(game.fileName, { stateId: state.id })), "state-load");
-      restore.setAttribute("aria-label", "读取 " + displayTime(state.savedAt));
-      const thumb = document.createElement("span");
-      thumb.className = "state-thumb";
-      if (!state.automatic) observePreview(thumb, game.fileName, state.id, "state-preview");
-      const text = document.createElement("span");
-      const date = document.createElement("span");
-      date.className = "state-date";
-      date.textContent = displayTime(state.savedAt);
-      const label = document.createElement("span");
-      label.className = "state-restore";
-      label.textContent = state.automatic ? "上次离开处" : "读取即时存档";
-      text.append(date, label);
-      restore.append(thumb, text);
+    releasePreviews(resumeSlot);
+    stateList.replaceChildren(...states.map(state => stateCard(game, state, false)));
+    resumeSlot.replaceChildren(...(resume ? [stateCard(game, resume, true)] : []));
+    document.getElementById("resume-block").hidden = !resume;
+  }
+
+  function stateCard(game, state, automatic) {
+    const row = document.createElement("div");
+    row.className = "state-item";
+    const time = displayTime(state.savedAt);
+    const restore = button("", () => runSaveAction(() => loadRomByName(game.fileName, { stateId: state.id })), "state-load");
+    restore.setAttribute("aria-label", (automatic ? "读取上次离开处 " : "读取即时存档 ") + time);
+    const thumb = document.createElement("span");
+    thumb.className = "state-thumb";
+    observePreview(thumb, game.fileName, state.id, "state-preview");
+    const date = document.createElement("span");
+    date.className = "state-date";
+    date.textContent = time;
+    restore.append(thumb, date);
+    row.append(restore);
+    if (!automatic) {
       const remove = button("删除", () => runSaveAction(async () => {
         const result = await callNative("removeState", { fileName: game.fileName, id: state.id });
         if (result?.ok) await refreshSaves(game);
-      }), "secondary-btn danger");
-      remove.setAttribute("aria-label", "删除 " + displayTime(state.savedAt) + " 的即时存档");
-      row.append(restore, remove);
-      stateList.append(row);
+      }), "secondary-btn danger state-remove");
+      remove.setAttribute("aria-label", "删除 " + time + " 的即时存档");
+      row.append(remove);
     }
+    return row;
   }
 
-  function openSaves(game) {
-    if (!game || saveActionInProgress) return;
-    selectedGame = game;
-    releasePreviews(stateList);
-    stateList.replaceChildren();
-    document.getElementById("saves-title").textContent = game.displayName;
+  function openSaves() {
+    if (!currentGame || saveActionInProgress) return;
+    for (const list of [stateList, resumeSlot]) {
+      releasePreviews(list);
+      list.replaceChildren();
+    }
+    document.getElementById("resume-block").hidden = true;
     document.getElementById("states-caption").textContent = "正在读取存档…";
     document.getElementById("battery-caption").textContent = "";
-    createState.hidden = currentGame?.fileName !== game.fileName;
-    loadBattery.disabled = exportBattery.disabled = true;
-    exportBackup.hidden = true;
-    document.getElementById("btn-remove-game").hidden = libraryOverlay.classList.contains("hidden");
-    libraryOverlay.inert = menuOverlay.inert = true;
+    loadBattery.hidden = exportBattery.hidden = exportBackup.hidden = true;
+    menuOverlay.classList.add("hidden");
     savesOverlay.classList.remove("hidden");
     document.getElementById("btn-close-saves").focus();
     void runSaveAction(async () => {
-      if (currentGame?.gameId === game.gameId && !(await persistCurrentSave(false))) return;
-      await refreshSaves(game);
+      await persistCurrentSave(false);
+      await refreshSaves(currentGame);
     });
   }
 
   function closeSaves() {
     savesOverlay.classList.add("hidden");
-    libraryOverlay.inert = menuOverlay.inert = false;
-    selectedGame = null;
-    if (!libraryOverlay.classList.contains("hidden")) void refreshLibrary();
+    menuOverlay.classList.remove("hidden");
+    document.getElementById("btn-open-saves").focus();
   }
 
   async function runSaveAction(action) {
@@ -2065,7 +2170,7 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
       fileName: currentGame.fileName,
       romDigest: currentGame.romDigest,
       base64: uint8ArrayToBase64(M.HEAPU8.subarray(ptr, ptr + size)),
-      preview: automatic ? "" : canvas.toDataURL("image/jpeg", 0.74).split(",")[1],
+      preview: canvas.toDataURL("image/jpeg", 0.74).split(",")[1],
       automatic,
     });
     if (!result?.id) throw new Error("无法保存当前画面。");
@@ -2076,17 +2181,15 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
     await saveState(false);
     haptic("success");
     showToast("即时存档已保存");
-    if (selectedGame) await refreshSaves(selectedGame);
   }
 
-  createState.addEventListener("click", () => runSaveAction(captureState));
   document.getElementById("btn-close-saves").addEventListener("click", () => {
     if (!saveActionInProgress) closeSaves();
   });
-  loadBattery.addEventListener("click", () => runSaveAction(() => loadRomByName(selectedGame.fileName, { reload: true })));
+  loadBattery.addEventListener("click", () => runSaveAction(() => loadRomByName(currentGame.fileName, { reload: true })));
   function exportSelectedBattery(backup) {
     return runSaveAction(async () => {
-      const game = selectedGame;
+      const game = currentGame;
       const result = await callNative("exportSave", { gameId: game.gameId, displayName: game.displayName, backup });
       if (result?.error) throw new Error(result.error);
       if (result?.ok) showToast("已导出 .sav");
@@ -2095,30 +2198,17 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   exportBattery.addEventListener("click", () => exportSelectedBattery(false));
   exportBackup.addEventListener("click", () => exportSelectedBattery(true));
   document.getElementById("btn-import-battery").addEventListener("click", () => runSaveAction(async () => {
-    const game = selectedGame;
+    const game = currentGame;
     const result = await callNative("importSave", { gameId: game.gameId });
     if (result?.error) throw new Error(result.error);
     if (!result?.ok) return;
-    if (currentGame?.gameId === game.gameId) {
-      setBattery(result.base64);
-      window.Module._emuResetCpu();
-      checkpointFrame = -1;
-      clearSaveState();
-      resetAudio();
-    }
+    setBattery(result.base64);
+    window.Module._emuResetCpu();
+    checkpointFrame = -1;
+    clearSaveState();
+    resetAudio();
     await refreshSaves(game);
     showToast("已导入 .sav");
-  }));
-  document.getElementById("btn-remove-game").addEventListener("click", () => runSaveAction(async () => {
-    const game = selectedGame;
-    const result = await callNative("deleteRom", { fileName: game.fileName });
-    if (result?.error) throw new Error(result.error);
-    if (!result?.ok) return;
-    if (currentGame?.fileName === game.fileName) {
-      currentGame = null;
-      document.getElementById("btn-close-lib").hidden = true;
-    }
-    closeSaves();
   }));
 
   // ===== Menu UI =====
@@ -2187,17 +2277,12 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   syncMenuUi();
 
   function openMenu() {
+    if (!currentGame) return;
     haptic("medium");
-    if (currentGame) {
-      isRunning = false;
-      resetAudio();
-      void persistCurrentSave(true);
-      document.getElementById("menu-game-title").textContent = currentGame.displayName || "Delta GBA";
-      document.getElementById("menu-game-sub").textContent = "ID: " + currentGame.gameId + " · 已暂停";
-    } else {
-      document.getElementById("menu-game-title").textContent = "Delta GBA";
-      document.getElementById("menu-game-sub").textContent = "尚未载入游戏";
-    }
+    isRunning = false;
+    resetAudio();
+    void persistCurrentSave(true);
+    document.getElementById("menu-game-title").textContent = currentGame.displayName || "Delta GBA";
     syncMenuUi();
     menuOverlay.classList.remove("hidden");
   }
@@ -2212,7 +2297,6 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   });
 
   document.getElementById("btn-resume").addEventListener("click", closeMenu);
-  document.getElementById("btn-resume-top").addEventListener("click", closeMenu);
 
   document.querySelectorAll("[data-speed]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -2253,7 +2337,7 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   });
 
   document.getElementById("btn-quick-state").addEventListener("click", () => runSaveAction(captureState));
-  document.getElementById("btn-open-saves").addEventListener("click", () => openSaves(currentGame));
+  document.getElementById("btn-open-saves").addEventListener("click", openSaves);
 
   document.getElementById("btn-save-cheats").addEventListener("click", async () => {
     if (!currentGame) {
@@ -2502,7 +2586,7 @@ export function buildEmulatorHtml(initialPrefs: EmulatorPrefs): string {
   window.addEventListener("keydown", (e) => {
     if (document.activeElement && document.activeElement.tagName === "TEXTAREA") return;
     if (e.code === "Escape") {
-      if (saveActionInProgress || isLoadingRom) return;
+      if (gameActions.open || saveActionInProgress || isLoadingRom) return;
       if (!savesOverlay.classList.contains("hidden")) closeSaves();
       else if (!libraryOverlay.classList.contains("hidden")) resumeGame();
       else if (menuOverlay.classList.contains("hidden")) openMenu();

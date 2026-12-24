@@ -1,14 +1,12 @@
 import { Path } from "scripting"
 import { open } from "node:fs/promises"
+import { LIBRARY_SORTS, type LibrarySort } from "./library"
 
 export interface RomEntry {
   fileName: string
   displayName: string
-  size: number
-  modifiedAt: number
+  importedAt: number
   gameId: string
-  battery: { modifiedAt: number; size: number } | null
-  stateCount: number
   previewId?: string
   resume?: { id: string; savedAt: number }
 }
@@ -21,7 +19,9 @@ export interface EmulatorPrefs {
   lcdGrid: boolean
   gbaColor: boolean
   doubleTapHold: boolean
-  lastRom?: string
+  librarySort: LibrarySort
+  pinnedRoms: string[]
+  recentRoms: string[]
 }
 
 export const DEFAULT_PREFS: EmulatorPrefs = {
@@ -32,6 +32,9 @@ export const DEFAULT_PREFS: EmulatorPrefs = {
   lcdGrid: false,
   gbaColor: false,
   doubleTapHold: false,
+  librarySort: LIBRARY_SORTS[0].id,
+  pinnedRoms: [],
+  recentRoms: [],
 }
 
 const PREFS_KEY = "delta_gba_prefs_v1"
@@ -106,6 +109,10 @@ async function readRomHeader(path: string): Promise<Uint8Array> {
   }
 }
 
+function readRomNames(value: unknown): string[] {
+  return Array.isArray(value) ? [...new Set(value.filter((name) => typeof name === "string"))] : []
+}
+
 export function loadPrefs(): EmulatorPrefs {
   try {
     const raw = Storage.get<string>(PREFS_KEY)
@@ -116,7 +123,9 @@ export function loadPrefs(): EmulatorPrefs {
         skin: ["purple", "silver", "midnight", "atomic"].includes(parsed.skin)
           ? parsed.skin
           : DEFAULT_PREFS.skin,
-        lastRom: typeof parsed.lastRom === "string" ? parsed.lastRom : undefined,
+        librarySort: LIBRARY_SORTS.find(({ id }) => id === parsed.librarySort)?.id ?? DEFAULT_PREFS.librarySort,
+        pinnedRoms: readRomNames(parsed.pinnedRoms),
+        recentRoms: readRomNames(parsed.recentRoms ?? [parsed.lastRom]),
       }
       for (const key of ["soundEnabled", "hapticsEnabled", "showFps", "lcdGrid", "gbaColor", "doubleTapHold"] as const) {
         if (typeof parsed[key] === "boolean") prefs[key] = parsed[key]
@@ -166,18 +175,13 @@ export async function listRoms(): Promise<RomEntry[]> {
         header = { modifiedAt: st.modificationDate, size: st.size, gameId: readRomGameId(await readRomHeader(fullPath), name) }
         romHeaders.set(fullPath, header)
       }
-      const gameId = header.gameId
-      const battery = await getBatteryInfo(gameId)
       const { states, resume } = await listSaveStates(name)
       entries.push({
         fileName: name,
         displayName: stripGbaExtension(name),
-        size: st.size,
-        modifiedAt: st.modificationDate || 0,
-        gameId,
-        battery,
-        stateCount: states.length,
-        previewId: states[0]?.id,
+        importedAt: st.creationDate || st.modificationDate || 0,
+        gameId: header.gameId,
+        previewId: states[0]?.id ?? resume?.id,
         resume,
       })
     } catch {
@@ -189,7 +193,6 @@ export async function listRoms(): Promise<RomEntry[]> {
   for (const path of romHeaders.keys()) {
     if (!listedPaths.has(path)) romHeaders.delete(path)
   }
-  entries.sort((a, b) => b.modifiedAt - a.modifiedAt || a.displayName.localeCompare(b.displayName))
   return entries
 }
 
@@ -223,7 +226,8 @@ export async function importRomFromPicker(): Promise<{
       if (await FileManager.exists(dstPath)) {
         return { error: "游戏库已有同名 ROM。请重命名要导入的文件。" }
       }
-      await FileManager.copyFile(srcPath, dstPath)
+      // Copying the file would also copy its original creation date.
+      await FileManager.writeAsData(dstPath, await FileManager.readAsData(srcPath))
     }
 
     return { imported: true }
@@ -317,7 +321,7 @@ function getSavePath(gameId: string): string {
   return Path.join(getSavesDir(), `${sanitizeGameId(gameId)}.sav`)
 }
 
-export async function getBatteryInfo(gameId: string, backup = false): Promise<RomEntry["battery"]> {
+export async function getBatteryInfo(gameId: string, backup = false): Promise<{ modifiedAt: number; size: number } | null> {
   const path = getSavePath(gameId) + (backup ? ".bak" : "")
   if (!(await FileManager.isFile(path))) return null
   const { size, modificationDate } = await FileManager.stat(path)
@@ -379,7 +383,7 @@ export async function writeSaveState(fileName: string, romDigest: string, base64
       const [, automatic, , digest] = STATE_FILE.exec(entry)!
       return automatic && digest === romDigest && entry < id
     })
-    await Promise.all(previous.map((entry) => FileManager.remove(Path.join(dir, entry))))
+    await Promise.all(previous.map((entry) => removeSaveState(fileName, entry)))
   } else {
     await FileManager.writeAsData(path, data)
   }

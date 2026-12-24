@@ -22,7 +22,8 @@ const hooks = registerHooks({
 const storage = await import(new URL('storage-bridge.ts', root))
 const { buildEmulatorHtml } = await import(new URL('emulator-html.ts', root))
 const { EMU_JS_SOURCE, EMU_WASM_BASE64, EMU_WASM_BYTE_LENGTH } = await import(new URL('emu-core.ts', root))
-const { audioInputStep, buildGbaColorTable } = await import(new URL('playback.ts', root))
+const { audioInputStep, buildGbaColorTable, createTempoStretcher } = await import(new URL('playback.ts', root))
+const { sortLibrary } = await import(new URL('library.ts', root))
 hooks.deregister()
 
 const documents = '/Documents'
@@ -40,7 +41,7 @@ globalThis.FileManager = {
   exists: async (file) => files.has(file),
   createDirectory: async (directory) => files.set(directory, null),
   isFile: async (file) => Buffer.isBuffer(files.get(file)),
-  stat: async (file) => ({ size: files.get(file)?.length, modificationDate: 1 }),
+  stat: async (file) => ({ size: files.get(file)?.length, creationDate: 1, modificationDate: 2 }),
   readDirectory: async (directory) => [...files.keys()]
     .filter((file) => path.dirname(file) === directory),
   readAsData: async (file) => data(files.get(file)),
@@ -74,6 +75,31 @@ test('the packaged HTML contains executable scripts and a local single-threaded 
   const binary = Buffer.from(EMU_WASM_BASE64, 'base64')
   assert.equal(binary.length, EMU_WASM_BYTE_LENGTH)
   assert.ok(WebAssembly.validate(binary))
+})
+
+test('library sort keeps pinned games first and applies the selected order within each group', () => {
+  const alpha = { fileName: 'alpha.gba', displayName: 'Alpha', importedAt: 1 }
+  const beta = { fileName: 'beta.gba', displayName: 'Beta', importedAt: 3 }
+  const gamma = { fileName: 'gamma.gba', displayName: 'Gamma', importedAt: 2 }
+  const delta = { fileName: 'delta.gba', displayName: 'Delta', importedAt: 4 }
+  const games = [alpha, beta, gamma, delta]
+  const pinned = [gamma.fileName, alpha.fileName]
+  const recent = [beta.fileName, alpha.fileName, gamma.fileName]
+  assert.deepEqual(sortLibrary(games, 'recent', pinned, recent), [alpha, gamma, beta, delta])
+  assert.deepEqual(sortLibrary(games, 'imported', pinned, recent), [gamma, alpha, delta, beta])
+  assert.deepEqual(sortLibrary(games, 'name', pinned, recent), [alpha, gamma, beta, delta])
+  assert.deepEqual(sortLibrary(games, 'name', [], recent), [alpha, beta, delta, gamma])
+})
+
+test('library preferences preserve the last played game from older installations', () => {
+  let stored = JSON.stringify({ lastRom: 'old.gba', soundEnabled: false })
+  globalThis.Storage = { get: () => stored, set: (_, value) => { stored = value } }
+  const initial = storage.loadPrefs()
+  assert.deepEqual(initial.recentRoms, ['old.gba'])
+  assert.equal(initial.soundEnabled, false)
+  storage.savePrefs({ librarySort: 'name', pinnedRoms: ['old.gba'] })
+  assert.deepEqual(storage.loadPrefs(), { ...initial, librarySort: 'name', pinnedRoms: ['old.gba'] })
+  assert.equal(Object.hasOwn(JSON.parse(stored), 'lastRom'), false)
 })
 
 test('the WASM core resumes a serialized game and keeps the newer battery bytes', async () => {
@@ -136,7 +162,8 @@ test('the game library handles either form of directory listing and skips .gba d
     const library = await storage.listRoms()
     assert.deepEqual(library.map((entry) => entry.fileName), ['test.gba'])
     assert.equal(library[0].gameId, 'BPEJ01')
-    assert.equal(library[0].battery.size, 128 * 1024)
+    assert.equal(library[0].importedAt, 1)
+    assert.equal((await storage.getBatteryInfo(library[0].gameId)).size, 128 * 1024)
     FileManager.readDirectory = async (directory) => (await readDirectory(directory)).map((file) => path.basename(file))
     assert.deepEqual((await storage.listRoms()).map((entry) => entry.fileName), ['test.gba'])
     assert.equal(headerReads, 1)
@@ -192,14 +219,17 @@ test('the automatic resume slot rolls forward independently of manual states and
   const digest = '3'.repeat(64)
   const first = Buffer.from('first position').toString('base64')
   const latest = Buffer.from('latest position').toString('base64')
+  const preview = Buffer.from('resume preview').toString('base64')
   const manual = await storage.writeSaveState(fileName, digest, first, '')
-  const oldResume = await storage.writeSaveState(fileName, digest, first, '', true)
-  const resumeId = await storage.writeSaveState(fileName, digest, latest, '', true)
+  const oldResume = await storage.writeSaveState(fileName, digest, first, preview, true)
+  const resumeId = await storage.writeSaveState(fileName, digest, latest, preview, true)
   const saves = await storage.listSaveStates(fileName)
   assert.equal(saves.resume.id, resumeId)
   assert.deepEqual(saves.states.map(({ id }) => id), [manual])
   assert.equal(await storage.readSaveState(fileName, resumeId, digest), latest)
   await assert.rejects(storage.readSaveState(fileName, oldResume, digest), /未找到/)
+  assert.equal(await storage.readStatePreview(fileName, oldResume), undefined)
+  assert.equal(await storage.readStatePreview(fileName, resumeId), preview)
   const original = await storage.loadSaveBase64('BPEJ01')
   await storage.backupBattery('BPEJ01')
   await storage.saveBatteryBase64('BPEJ01', latest)
@@ -216,6 +246,29 @@ test('audio queue correction holds its target under sustained hardware clock dri
     }
   }
   assert.equal(audioInputStep(2048, 2048), 1)
+})
+
+test('fast-forward audio keeps the input pitch and stereo at both higher speeds', () => {
+  const hop = 512
+  const sampleRate = 48_000
+  const frequency = 440
+  const left = Int16Array.from({ length: sampleRate }, (_, i) => 18_000 * Math.sin(2 * Math.PI * frequency * i / sampleRate))
+  const right = Int16Array.from(left, (sample) => -sample / 2)
+  for (const speed of [2, 3]) {
+    const tempo = createTempoStretcher(hop)
+    const output = new Float32Array(80 * hop)
+    const other = new Float32Array(output.length)
+    for (let offset = 0; offset < output.length; offset += hop) {
+      tempo.render(left, right, offset * speed % sampleRate, output, other, offset)
+    }
+    let crossings = 0
+    for (let i = 1; i < output.length; i++) {
+      if (output[i - 1] <= 0 && output[i] > 0) crossings++
+      assert.ok(Math.abs(output[i] - output[i - 1]) < 0.07)
+      assert.ok(Math.abs(output[i] + 2 * other[i]) < 0.00004)
+    }
+    assert.ok(Math.abs(crossings * sampleRate / output.length - frequency) < 4)
+  }
 })
 
 test('the GBA LCD color table preserves black and softens saturated primaries', () => {
@@ -250,4 +303,28 @@ test('battery load, manual write, export and import share the same bytes and pat
   assert.equal(stopCount, 1)
   assert.deepEqual(files.get(path.join(documents, 'DeltaGBA', 'saves', gameId + '.sav')), replacement)
   assert.equal((await storage.loadSaveBase64(gameId)).base64, replacement.toString('base64'))
+})
+
+test('deleting an imported game removes only its ROM', async () => {
+  const fileName = 'deletion-fixture.gba'
+  const source = '/tmp/' + fileName
+  const rom = Buffer.alloc(0xc0)
+  rom.write('DEL001', 0xac)
+  rom[0xb2] = 0x96
+  files.set(source, rom)
+  globalThis.DocumentPicker = {
+    pickFiles: async () => [source],
+    stopAcessingSecurityScopedResources() {},
+  }
+  assert.deepEqual(await storage.importRomFromPicker(), { imported: true })
+  assert.deepEqual(files.get(path.join(roms, fileName)), rom)
+
+  const digest = '4'.repeat(64)
+  const saved = Buffer.from('saved bytes').toString('base64')
+  const id = await storage.writeSaveState(fileName, digest, saved, '')
+  await storage.saveBatteryBase64('DEL001', saved)
+  assert.deepEqual(await storage.deleteRom(fileName), { ok: true })
+  assert.ok(!(await storage.listRoms()).some(game => game.fileName === fileName))
+  assert.equal(await storage.readSaveState(fileName, id, digest), saved)
+  assert.equal((await storage.loadSaveBase64('DEL001')).base64, saved)
 })

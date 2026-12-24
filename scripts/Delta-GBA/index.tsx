@@ -63,9 +63,9 @@ async function main() {
 
     await controller.addScriptMessageHandler("deleteRom", async (params: { fileName: string }) => {
       if (!(await Dialog.confirm({
-        title: "移除游戏？",
-        message: "将从游戏库移除 ROM。游戏内存档和即时存档会保留。",
-        confirmLabel: "移除",
+        title: "删除游戏？",
+        message: "将删除游戏文件，保留游戏内存档和即时存档。",
+        confirmLabel: "删除",
         cancelLabel: "取消",
       }))) return { cancelled: true }
       return await deleteRom(params?.fileName || "")
