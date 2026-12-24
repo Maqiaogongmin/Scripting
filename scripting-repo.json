@@ -3,7 +3,6 @@
   "scripts": [
     { "slug": "tank-defense-hd", "path": "scripts/Tank-Defense-HD", "tags": ["game"] },
     { "slug": "clear-sudoku-9", "path": "scripts/Clear-Sudoku-9", "tags": ["game", "puzzle"] },
-    { "slug": "tank-defense", "path": "scripts/Tank-Defense", "tags": ["game"] },
     { "slug": "nba-glass", "path": "scripts/NBA-Glass", "tags": ["sports"] },
     { "slug": "douban-media", "path": "scripts/Douban-Media", "tags": ["media"] }
   ]
