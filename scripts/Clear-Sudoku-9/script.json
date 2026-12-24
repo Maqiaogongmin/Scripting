@@ -1,0 +1,19 @@
+{
+  "name": "Clear-Sudoku-9",
+  "icon": "squareshape.split.3x3",
+  "color": "#0A84FF",
+  "version": "1.2.0",
+  "description": "极简 9×9 数独，支持每日挑战、笔记、提示、统计、成就与多主题切换。",
+  "localizedNames": {
+    "en": "Clear Sudoku 9",
+    "zh": "Clear 数独 9"
+  },
+  "localizedDescriptions": {
+    "en": "Clean dark-first 9x9 Sudoku with daily challenges, notes, hints, statistics, and achievements.",
+    "zh": "极简 9×9 数独，支持每日挑战、笔记、提示、统计、成就与多主题切换。"
+  },
+  "contributors": [],
+  "intentInputTypes": [],
+  "remoteResource": null,
+  "author": null
+}
