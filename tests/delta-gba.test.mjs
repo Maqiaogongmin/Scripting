@@ -22,6 +22,7 @@ const hooks = registerHooks({
 const storage = await import(new URL('storage-bridge.ts', root))
 const { buildEmulatorHtml } = await import(new URL('emulator-html.ts', root))
 const { EMU_JS_SOURCE, EMU_WASM_BASE64, EMU_WASM_BYTE_LENGTH } = await import(new URL('emu-core.ts', root))
+const { audioInputStep, buildGbaColorTable } = await import(new URL('playback.ts', root))
 hooks.deregister()
 
 const documents = '/Documents'
@@ -45,6 +46,12 @@ globalThis.FileManager = {
   readAsData: async (file) => data(files.get(file)),
   writeAsData: async (file, value) => files.set(file, Buffer.from(value.toBase64String(), 'base64')),
   remove: async (file) => files.delete(file),
+  rename: async (source, target) => {
+    assert.ok(files.has(source))
+    assert.ok(!files.has(target))
+    files.set(target, files.get(source))
+    files.delete(source)
+  },
 }
 globalThis.Data = { fromBase64String: (base64) => data(Buffer.from(base64, 'base64')) }
 globalThis.Crypto = {
@@ -119,6 +126,12 @@ test('the game library handles either form of directory listing and skips .gba d
   await storage.saveBatteryBase64('BPEJ01', Buffer.alloc(128 * 1024, 0x9b).toString('base64'))
   files.set(path.join(roms, 'directory.gba'), null)
   const readDirectory = FileManager.readDirectory
+  const open = globalThis.openRomFixture
+  let headerReads = 0
+  globalThis.openRomFixture = (...args) => {
+    headerReads++
+    return open(...args)
+  }
   try {
     const library = await storage.listRoms()
     assert.deepEqual(library.map((entry) => entry.fileName), ['test.gba'])
@@ -126,8 +139,10 @@ test('the game library handles either form of directory listing and skips .gba d
     assert.equal(library[0].battery.size, 128 * 1024)
     FileManager.readDirectory = async (directory) => (await readDirectory(directory)).map((file) => path.basename(file))
     assert.deepEqual((await storage.listRoms()).map((entry) => entry.fileName), ['test.gba'])
+    assert.equal(headerReads, 1)
   } finally {
     FileManager.readDirectory = readDirectory
+    globalThis.openRomFixture = open
   }
 })
 
@@ -159,14 +174,57 @@ test('instant states are listed with a date and preview and require the same ROM
   const state = Buffer.from('serialized CPU state').toString('base64')
   const preview = Buffer.from('local preview').toString('base64')
   const id = await storage.writeSaveState(fileName, digest, state, preview)
-  const [entry] = await storage.listSaveStates(fileName)
-  assert.deepEqual(entry, { id, savedAt: Number(id.slice(0, 13)), preview })
+  const { states: [entry] } = await storage.listSaveStates(fileName)
+  assert.deepEqual(entry, { id, savedAt: Number(id.slice(0, 13)) })
+  assert.equal(await storage.readStatePreview(fileName, id), preview)
   assert.equal(await storage.readSaveState(fileName, id, digest), state)
   await assert.rejects(storage.readSaveState(fileName, id, '2'.repeat(64)), /ROM 不匹配/)
-  assert.equal((await storage.listRoms()).find((game) => game.fileName === fileName).preview, preview)
+  assert.equal((await storage.listRoms()).find((game) => game.fileName === fileName).previewId, id)
   await storage.removeSaveState(fileName, id)
-  assert.deepEqual(await storage.listSaveStates(fileName), [])
+  assert.deepEqual((await storage.listSaveStates(fileName)).states, [])
   assert.ok(await storage.getBatteryInfo('BPEJ01'))
+})
+
+test('the automatic resume slot rolls forward independently of manual states and battery backups', async (context) => {
+  let time = 1_700_000_000_000
+  context.mock.method(Date, 'now', () => time++)
+  const fileName = 'test.gba'
+  const digest = '3'.repeat(64)
+  const first = Buffer.from('first position').toString('base64')
+  const latest = Buffer.from('latest position').toString('base64')
+  const manual = await storage.writeSaveState(fileName, digest, first, '')
+  const oldResume = await storage.writeSaveState(fileName, digest, first, '', true)
+  const resumeId = await storage.writeSaveState(fileName, digest, latest, '', true)
+  const saves = await storage.listSaveStates(fileName)
+  assert.equal(saves.resume.id, resumeId)
+  assert.deepEqual(saves.states.map(({ id }) => id), [manual])
+  assert.equal(await storage.readSaveState(fileName, resumeId, digest), latest)
+  await assert.rejects(storage.readSaveState(fileName, oldResume, digest), /未找到/)
+  const original = await storage.loadSaveBase64('BPEJ01')
+  await storage.backupBattery('BPEJ01')
+  await storage.saveBatteryBase64('BPEJ01', latest)
+  assert.equal((await storage.loadSaveBase64('BPEJ01')).base64, latest)
+  assert.equal(files.get(path.join(documents, 'DeltaGBA', 'saves', 'BPEJ01.sav.bak')).toString('base64'), original.base64)
+})
+
+test('audio queue correction holds its target under sustained hardware clock drift', () => {
+  for (const drift of [-0.003, 0.003]) {
+    let queued = 2048
+    for (let block = 0; block < 40_000; block++) {
+      queued += 1024 * (1 + drift - audioInputStep(queued, 2048))
+      assert.ok(queued > 1500 && queued < 2800)
+    }
+  }
+  assert.equal(audioInputStep(2048, 2048), 1)
+})
+
+test('the GBA LCD color table preserves black and softens saturated primaries', () => {
+  const table = buildGbaColorTable()
+  assert.deepEqual([...table.slice(0, 3)], [0, 0, 0])
+  const pureRed = (31 << 10) * 3
+  assert.ok(table[pureRed] < 255)
+  assert.ok(table[pureRed + 1] > 0)
+  assert.ok(table[pureRed] > table[pureRed + 2])
 })
 
 test('battery load, manual write, export and import share the same bytes and path', async () => {

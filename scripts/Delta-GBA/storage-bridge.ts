@@ -9,7 +9,8 @@ export interface RomEntry {
   gameId: string
   battery: { modifiedAt: number; size: number } | null
   stateCount: number
-  preview?: string
+  previewId?: string
+  resume?: { id: string; savedAt: number }
 }
 
 export interface EmulatorPrefs {
@@ -17,6 +18,9 @@ export interface EmulatorPrefs {
   soundEnabled: boolean
   hapticsEnabled: boolean
   showFps: boolean
+  lcdGrid: boolean
+  gbaColor: boolean
+  doubleTapHold: boolean
   lastRom?: string
 }
 
@@ -25,6 +29,9 @@ export const DEFAULT_PREFS: EmulatorPrefs = {
   soundEnabled: true,
   hapticsEnabled: true,
   showFps: false,
+  lcdGrid: false,
+  gbaColor: false,
+  doubleTapHold: false,
 }
 
 const PREFS_KEY = "delta_gba_prefs_v1"
@@ -33,11 +40,12 @@ const MAX_ROM_BYTES = 32 * 1024 * 1024
 const CHUNK_BYTES = 1024 * 1024 // 1 MB per IPC chunk
 export const BATTERY_BYTES = 0x20000 + 0x2000
 const STATE_FORMAT = "vba1"
-const STATE_FILE = new RegExp(`^(\\d{13})-${STATE_FORMAT}-([0-9a-f]{64})\\.state$`)
+const STATE_FILE = new RegExp(`^(auto-)?(\\d{13})-${STATE_FORMAT}-([0-9a-f]{64})\\.state$`)
 const STATE_MAX_BYTES = 2 * 1024 * 1024
 
 let cachedRomName: string | null = null
 let cachedRomData: Data | null = null
+const romHeaders = new Map<string, { modifiedAt: number; size: number; gameId: string }>()
 
 function getRootDir(): string {
   return Path.join(FileManager.documentsDirectory, "DeltaGBA")
@@ -103,24 +111,17 @@ export function loadPrefs(): EmulatorPrefs {
     const raw = Storage.get<string>(PREFS_KEY)
     if (typeof raw === "string" && raw.trim().startsWith("{")) {
       const parsed = JSON.parse(raw)
-      return {
+      const prefs: EmulatorPrefs = {
+        ...DEFAULT_PREFS,
         skin: ["purple", "silver", "midnight", "atomic"].includes(parsed.skin)
           ? parsed.skin
           : DEFAULT_PREFS.skin,
-        soundEnabled:
-          typeof parsed.soundEnabled === "boolean"
-            ? parsed.soundEnabled
-            : DEFAULT_PREFS.soundEnabled,
-        hapticsEnabled:
-          typeof parsed.hapticsEnabled === "boolean"
-            ? parsed.hapticsEnabled
-            : DEFAULT_PREFS.hapticsEnabled,
-        showFps:
-          typeof parsed.showFps === "boolean"
-            ? parsed.showFps
-            : DEFAULT_PREFS.showFps,
         lastRom: typeof parsed.lastRom === "string" ? parsed.lastRom : undefined,
       }
+      for (const key of ["soundEnabled", "hapticsEnabled", "showFps", "lcdGrid", "gbaColor", "doubleTapHold"] as const) {
+        if (typeof parsed[key] === "boolean") prefs[key] = parsed[key]
+      }
+      return prefs
     }
   } catch {
     // Fall back to defaults.
@@ -160,9 +161,14 @@ export async function listRoms(): Promise<RomEntry[]> {
     try {
       if (!(await FileManager.isFile(fullPath))) continue
       const st = await FileManager.stat(fullPath)
-      const gameId = readRomGameId(await readRomHeader(fullPath), name)
+      let header = romHeaders.get(fullPath)
+      if (!header || header.modifiedAt !== st.modificationDate || header.size !== st.size) {
+        header = { modifiedAt: st.modificationDate, size: st.size, gameId: readRomGameId(await readRomHeader(fullPath), name) }
+        romHeaders.set(fullPath, header)
+      }
+      const gameId = header.gameId
       const battery = await getBatteryInfo(gameId)
-      const states = await listStateFiles(name)
+      const { states, resume } = await listSaveStates(name)
       entries.push({
         fileName: name,
         displayName: stripGbaExtension(name),
@@ -171,13 +177,18 @@ export async function listRoms(): Promise<RomEntry[]> {
         gameId,
         battery,
         stateCount: states.length,
-        preview: states[0] ? await readStatePreview(name, states[0]) : undefined,
+        previewId: states[0]?.id,
+        resume,
       })
     } catch {
       // Skip unreadable entries.
     }
   }
 
+  const listedPaths = new Set(rawNames.map((entry) => Path.isAbsolute(entry) ? entry : Path.join(romsDir, entry)))
+  for (const path of romHeaders.keys()) {
+    if (!listedPaths.has(path)) romHeaders.delete(path)
+  }
   entries.sort((a, b) => b.modifiedAt - a.modifiedAt || a.displayName.localeCompare(b.displayName))
   return entries
 }
@@ -239,6 +250,7 @@ export async function deleteRom(fileName: string): Promise<{ ok: boolean; error?
       releaseRomCache()
     }
     await FileManager.remove(target)
+    romHeaders.delete(target)
     return { ok: true }
   } catch (err) {
     return { ok: false, error: String(err) }
@@ -305,11 +317,18 @@ function getSavePath(gameId: string): string {
   return Path.join(getSavesDir(), `${sanitizeGameId(gameId)}.sav`)
 }
 
-export async function getBatteryInfo(gameId: string): Promise<RomEntry["battery"]> {
-  const path = getSavePath(gameId)
+export async function getBatteryInfo(gameId: string, backup = false): Promise<RomEntry["battery"]> {
+  const path = getSavePath(gameId) + (backup ? ".bak" : "")
   if (!(await FileManager.isFile(path))) return null
   const { size, modificationDate } = await FileManager.stat(path)
   return size > 0 ? { size, modifiedAt: modificationDate } : null
+}
+
+export async function backupBattery(gameId: string): Promise<void> {
+  const path = getSavePath(gameId)
+  if (!(await FileManager.isFile(path))) return
+  const data = await FileManager.readAsData(path)
+  await FileManager.writeAsData(path + ".bak", data)
 }
 
 async function listStateFiles(fileName: string): Promise<string[]> {
@@ -321,7 +340,8 @@ async function listStateFiles(fileName: string): Promise<string[]> {
     .sort((a, b) => b.localeCompare(a))
 }
 
-async function readStatePreview(fileName: string, id: string): Promise<string | undefined> {
+export async function readStatePreview(fileName: string, id: string): Promise<string | undefined> {
+  if (!STATE_FILE.test(id)) return
   const path = Path.join(getStatesDir(fileName), id + ".jpg")
   if (!(await FileManager.isFile(path))) return
   const thumbnail = await FileManager.readAsData(path).catch(() => null)
@@ -330,21 +350,39 @@ async function readStatePreview(fileName: string, id: string): Promise<string | 
 
 export async function listSaveStates(fileName: string) {
   const files = await listStateFiles(fileName)
-  return await Promise.all(files.map(async (id) => ({
-    id,
-    savedAt: Number(STATE_FILE.exec(id)![1]),
-    preview: await readStatePreview(fileName, id),
-  })))
+  const states: { id: string; savedAt: number }[] = []
+  let resume: { id: string; savedAt: number } | undefined
+  for (const id of files) {
+    const [, automatic, time] = STATE_FILE.exec(id)!
+    if (automatic) {
+      if (!resume) resume = { id, savedAt: Number(time) }
+    } else {
+      states.push({ id, savedAt: Number(time) })
+    }
+  }
+  return { states, resume }
 }
 
-export async function writeSaveState(fileName: string, romDigest: string, base64: string, preview: string) {
+export async function writeSaveState(fileName: string, romDigest: string, base64: string, preview: string, automatic = false) {
   if (!/^[0-9a-f]{64}$/.test(romDigest)) throw new Error("无法识别当前游戏。")
   const data = Data.fromBase64String(base64)
   if (!data || data.size === 0 || data.size > STATE_MAX_BYTES) throw new Error("即时存档数据无效。")
   const dir = getStatesDir(fileName)
   await FileManager.createDirectory(dir, true)
-  const id = `${Date.now()}-${STATE_FORMAT}-${romDigest}.state`
-  await FileManager.writeAsData(Path.join(dir, id), data)
+  const id = `${automatic ? "auto-" : ""}${Date.now()}-${STATE_FORMAT}-${romDigest}.state`
+  const path = Path.join(dir, id)
+  if (automatic) {
+    // Scripting's rename cannot replace a file. Publish a new generation before removing the old one.
+    await FileManager.writeAsData(path + ".tmp", data)
+    await FileManager.rename(path + ".tmp", path)
+    const previous = (await listStateFiles(fileName)).filter((entry) => {
+      const [, automatic, , digest] = STATE_FILE.exec(entry)!
+      return automatic && digest === romDigest && entry < id
+    })
+    await Promise.all(previous.map((entry) => FileManager.remove(Path.join(dir, entry))))
+  } else {
+    await FileManager.writeAsData(path, data)
+  }
   if (preview) {
     const thumbnail = Data.fromBase64String(preview)
     if (thumbnail) {
@@ -355,7 +393,7 @@ export async function writeSaveState(fileName: string, romDigest: string, base64
 }
 
 export async function readSaveState(fileName: string, id: string, romDigest: string) {
-  if (!romDigest || STATE_FILE.exec(id)?.[2] !== romDigest) {
+  if (!romDigest || STATE_FILE.exec(id)?.[3] !== romDigest) {
     throw new Error("此即时存档与当前 ROM 不匹配。")
   }
   const path = Path.join(getStatesDir(fileName), id)
@@ -404,10 +442,11 @@ export async function saveBatteryBase64(
 
 export async function exportSave(
   gameId: string,
-  displayName?: string
+  displayName?: string,
+  backup = false
 ): Promise<{ ok: boolean; cancelled?: boolean; error?: string }> {
   await ensureDirectories()
-  const path = getSavePath(gameId)
+  const path = getSavePath(gameId) + (backup ? ".bak" : "")
   if (!(await FileManager.exists(path))) {
     return { ok: false, error: "当前游戏还没有可导出的存档。" }
   }
@@ -416,7 +455,7 @@ export async function exportSave(
     if (!data) {
       return { ok: false, error: "无法读取存档文件。" }
     }
-    const exportName = `${sanitizeGameId(displayName || gameId)}.sav`
+    const exportName = `${sanitizeGameId(displayName || gameId)}${backup ? "-backup" : ""}.sav`
     const exported = await DocumentPicker.exportFiles({
       files: [{ data, name: exportName }],
     })

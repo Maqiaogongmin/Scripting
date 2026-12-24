@@ -1,7 +1,8 @@
-import { Script } from "scripting"
+import { AppEvents, Script, type ScenePhase } from "scripting"
 import { buildEmulatorHtml } from "./emulator-html"
 import {
   deleteRom,
+  backupBattery,
   ensureDirectories,
   exportSave,
   getBatteryInfo,
@@ -15,6 +16,7 @@ import {
   loadSaveBase64,
   readRomChunk,
   readSaveState,
+  readStatePreview,
   releaseRomCache,
   removeSaveState,
   saveBatteryBase64,
@@ -26,6 +28,12 @@ import {
 
 async function main() {
   let controller: WebViewController | null = null
+  const onScenePhase = (phase: ScenePhase) => {
+    if (phase === "inactive") return
+    void controller?.evaluateJavaScript(
+      `window.__DELTA_SCENE__?.(${phase === "background"}); return true`
+    ).catch(() => {})
+  }
 
   try {
     await ensureDirectories()
@@ -88,7 +96,8 @@ async function main() {
       gameId: string
     }) => ({
       battery: await getBatteryInfo(gameId),
-      states: await listSaveStates(fileName),
+      backup: await getBatteryInfo(gameId, true),
+      ...await listSaveStates(fileName),
     }))
 
     await controller.addScriptMessageHandler("writeState", async (params: {
@@ -96,17 +105,26 @@ async function main() {
       romDigest: string
       base64: string
       preview: string
+      automatic?: boolean
     }) => ({
-      id: await writeSaveState(params.fileName, params.romDigest, params.base64, params.preview),
+      id: await writeSaveState(params.fileName, params.romDigest, params.base64, params.preview, params.automatic),
     }))
 
-    await controller.addScriptMessageHandler("readState", async ({ fileName, id, romDigest }: {
+    await controller.addScriptMessageHandler("readState", async ({ fileName, id, romDigest, gameId }: {
       fileName: string
       id: string
       romDigest: string
-    }) => ({
-      base64: await readSaveState(fileName, id, romDigest),
-    }))
+      gameId: string
+    }) => {
+      const base64 = await readSaveState(fileName, id, romDigest)
+      await backupBattery(gameId)
+      return { base64 }
+    })
+
+    await controller.addScriptMessageHandler("statePreview", async ({ fileName, id }: {
+      fileName: string
+      id: string
+    }) => ({ base64: await readStatePreview(fileName, id) }))
 
     await controller.addScriptMessageHandler("removeState", async ({ fileName, id }: {
       fileName: string
@@ -131,8 +149,8 @@ async function main() {
 
     await controller.addScriptMessageHandler(
       "exportSave",
-      async (params: { gameId: string; displayName?: string }) => {
-        return await exportSave(params?.gameId || "", params?.displayName)
+      async (params: { gameId: string; displayName?: string; backup?: boolean }) => {
+        return await exportSave(params?.gameId || "", params?.displayName, params?.backup)
       }
     )
 
@@ -174,21 +192,16 @@ async function main() {
     if (!(await controller.loadHTML(html, "https://delta-gba.local/"))) {
       throw new Error("无法打开模拟器页面。")
     }
+    AppEvents.scenePhase.addListener(onScenePhase)
     await controller.present({
       fullscreen: true,
       navigationTitle: "Delta GBA",
     })
 
-    // Flush any unsaved SRAM/Flash changes before exiting.
     try {
-      const pending = await controller.evaluateJavaScript<{ gameId: string; base64: string } | null>(
-        "return typeof window.__DELTA_FLUSH_SAVE__ === 'function' ? window.__DELTA_FLUSH_SAVE__() : null"
-      )
-      if (pending && pending.gameId && pending.base64) {
-        await saveBatteryBase64(pending.gameId, pending.base64)
-      }
+      await controller.callAsyncJavaScript("return await window.__DELTA_CHECKPOINT__?.()")
     } catch {
-      // WebView may already be torn down on dismissal; periodic auto-save already wrote to disk.
+      // Closing the host can remove the document before JavaScript runs.
     }
   } catch (err) {
     console.error("[Delta GBA] Startup error:", err)
@@ -201,6 +214,7 @@ async function main() {
       // Ignore if Dialog is unavailable.
     }
   } finally {
+    AppEvents.scenePhase.removeListener(onScenePhase)
     releaseRomCache()
     controller?.dispose()
     Script.exit()

@@ -37,6 +37,9 @@ python3 tools/package_scripts.py Tank-Defense-HD
 - 游玩时点「MENU → 保存当前画面」可保存即时存档。回到游戏架，在游戏卡片上点「存档」，选择带缩略图和时间的条目即可续玩。
 - 在游戏自己的菜单里保存后，同一页面的「游戏内存档 (.sav)」会显示保存时间，并提供启动、导入和导出入口。更新脚本后会继续识别既有 `Documents/DeltaGBA/saves/` 内的存档。
 - 即时存档与保存时使用的 ROM 对应。读取即时存档会保留现有的游戏内存档文件。其他模拟器之间迁移游戏内进度时可以使用 `.sav`。
+- 切后台、返回游戏架或退出模拟器时会更新「上次离开处」。点游戏卡片直接续玩。点「存档」可以选择其他时间点，或导出读档前自动保存的 `.sav` 备份。
+- 游玩时点顶部「DELTA」可切换 1x 和 2x。「MENU」里可锁定 A/B、开启双击锁定，或打开 LCD 网格和 GBA 色彩。支持宿主通过 Gamepad API 提供的标准映射手柄，输入后自动隐藏触控按键，按左摇杆或屏幕上的「MENU」打开菜单。
+- GBA 色彩使用 hunterk 和 Pokefan531 的 [GBA 色彩配置](https://github.com/libretro/glsl-shaders/blob/master/handheld/shaders/color/gba-color.glsl)。
 
 内核基于 [44VBA 源码归档](https://github.com/44670/44vba/archive/909eec5829d458019b2edef9ab13409a43590ca5.tar.gz)，以 GPL-3.0 发布。用 Emscripten 4.0.23 激活环境后运行以下命令，构建脚本会应用 [WASM 入口改动](tools/delta-gba-core.patch) 并重新内嵌产物。
 
