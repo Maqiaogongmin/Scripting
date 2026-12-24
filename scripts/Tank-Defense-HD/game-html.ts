@@ -383,6 +383,31 @@ export function buildGameHtml(initialSaveJson: string): string {
     justify-content: space-between;
     gap: 10px;
   }
+  .card-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+  .aux-thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    background: radial-gradient(circle, rgba(30, 41, 59, 0.96), rgba(15, 23, 42, 0.96));
+    border: 1.5px solid rgba(148, 163, 184, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .aux-thumb.lv2 { border-color: rgba(74, 222, 128, 0.7); }
+  .aux-thumb.lv3 { border-color: rgba(250, 204, 21, 0.88); box-shadow: 0 0 10px rgba(250, 204, 21, 0.28); }
+  .aux-thumb img {
+    width: 36px;
+    height: 36px;
+    object-fit: contain;
+  }
   .card-info {
     display: flex;
     flex-direction: column;
@@ -691,10 +716,11 @@ export function buildGameHtml(initialSaveJson: string): string {
     { id: "snow", name: "雪地要塞防线", tint: "rgba(186, 230, 253, 0.34)" },
   ];
 
+  const DECK_H = 128;
   function currentTheme(lvl) { return THEMES[(lvl - 1) % THEMES.length]; }
-  function railY() { return H - 96; }
-  function wallY() { return H - 122; }
-  function auxY() { return H - 40; }
+  function wallY() { return H - DECK_H; }
+  function railY() { return wallY() + Math.round(DECK_H * 0.315); }
+  function auxY() { return wallY() + Math.round(DECK_H * 0.74); }
 
   function buildTerrain(lvl) {
     const t = currentTheme(lvl);
@@ -750,110 +776,71 @@ export function buildGameHtml(initialSaveJson: string): string {
       }
     }
 
-    // 3. Fortified metallic steel base wall at bottom
-    const wallGrad = g.createLinearGradient(0, wy, 0, H);
-    wallGrad.addColorStop(0, "#94a3b8");
-    wallGrad.addColorStop(0.08, "#64748b");
-    wallGrad.addColorStop(0.45, "#475569");
-    wallGrad.addColorStop(1, "#1e293b");
-    g.fillStyle = wallGrad;
-    g.fillRect(0, wy, W, H - wy);
-
-    // Beveled armor panels + metallic rivets
-    const panelW = W / 5;
-    for (let i = 0; i < 5; i++) {
-      const px = i * panelW;
-      g.strokeStyle = "rgba(15,23,42,0.75)";
-      g.lineWidth = 2;
-      g.strokeRect(px + 1, wy + 2, panelW - 2, H - wy - 4);
-      g.strokeStyle = "rgba(226,232,240,0.22)";
-      g.lineWidth = 1;
-      g.strokeRect(px + 3, wy + 4, panelW - 6, H - wy - 8);
-      // Corner rivets
-      g.fillStyle = "#cbd5e1";
-      [[px + 8, wy + 10], [px + panelW - 8, wy + 10], [px + 8, H - 10], [px + panelW - 8, H - 10]].forEach(([rx, ry]) => {
-        g.beginPath(); g.arc(rx, ry, 2, 0, Math.PI * 2); g.fill();
-      });
+    // 3. Hand-painted fortified steel bunker deck + integrated rail track
+    if (IMG.base_wall) {
+      const tileW = Math.round(DECK_H * (IMG.base_wall.width / Math.max(1, IMG.base_wall.height)));
+      for (let x = 0; x < W; x += tileW) {
+        g.drawImage(IMG.base_wall, x, wy, tileW, DECK_H);
+      }
+    } else {
+      const wallGrad = g.createLinearGradient(0, wy, 0, H);
+      wallGrad.addColorStop(0, "#94a3b8");
+      wallGrad.addColorStop(0.5, "#475569");
+      wallGrad.addColorStop(1, "#1e293b");
+      g.fillStyle = wallGrad;
+      g.fillRect(0, wy, W, DECK_H);
     }
 
-    // Hazard stripe lip along top of wall
-    g.save();
-    g.beginPath();
-    g.rect(0, wy, W, 6);
-    g.clip();
-    g.fillStyle = "#eab308";
-    g.fillRect(0, wy, W, 6);
-    g.fillStyle = "#0f172a";
-    for (let x = -12; x < W + 12; x += 16) {
-      g.beginPath();
-      g.moveTo(x, wy + 6); g.lineTo(x + 6, wy); g.lineTo(x + 12, wy); g.lineTo(x + 6, wy + 6);
-      g.fill();
-    }
-    g.restore();
+    // Top rim cast shadow onto the cobblestone ground
+    const lipShadow = g.createLinearGradient(0, wy - 14, 0, wy);
+    lipShadow.addColorStop(0, "rgba(0,0,0,0)");
+    lipShadow.addColorStop(1, "rgba(0,0,0,0.42)");
+    g.fillStyle = lipShadow;
+    g.fillRect(0, wy - 14, W, 14);
 
-    // Shadowed anti-tank hedgehogs + coiled barbed wire in front of wall
-    for (let x = 32; x < W - 20; x += 78) {
+    // 4. Hand-painted coiled barbed wire strip along base lip
+    if (IMG.barbed_wire) {
+      const wireH = 24;
+      const wireW = Math.round(wireH * (IMG.barbed_wire.width / Math.max(1, IMG.barbed_wire.height)));
       g.save();
-      g.shadowColor = "rgba(0,0,0,0.6)";
-      g.shadowBlur = 5;
-      g.shadowOffsetY = 3;
-      g.strokeStyle = "#334155";
-      g.lineWidth = 4.5;
-      g.lineCap = "round";
-      g.beginPath();
-      g.moveTo(x - 11, wy - 14); g.lineTo(x + 11, wy - 1);
-      g.moveTo(x + 11, wy - 14); g.lineTo(x - 11, wy - 1);
-      g.stroke();
-      g.strokeStyle = "#94a3b8";
-      g.lineWidth = 1.6;
-      g.beginPath();
-      g.moveTo(x - 10, wy - 14); g.lineTo(x + 10, wy - 2);
-      g.stroke();
+      g.shadowColor = "rgba(0,0,0,0.52)";
+      g.shadowBlur = 4;
+      g.shadowOffsetY = 2;
+      for (let x = -8; x < W + 8; x += wireW - 6) {
+        g.drawImage(IMG.barbed_wire, x, wy - 18, wireW, wireH);
+      }
       g.restore();
     }
-    // Coiled metallic barbed wire
-    g.strokeStyle = "rgba(226,232,240,0.72)";
-    g.lineWidth = 1.4;
-    for (let x = 6; x < W - 4; x += 11) {
-      g.beginPath();
-      g.ellipse(x, wy - 3, 5.5, 3.5, 0.3, 0, Math.PI * 2);
-      g.stroke();
+
+    // 5. Hand-painted steel Czech anti-tank hedgehogs in front of wire
+    if (IMG.hedgehog) {
+      const count = W >= 380 ? 5 : 4;
+      const aspect = IMG.hedgehog.width / Math.max(1, IMG.hedgehog.height);
+      const hh = 34;
+      const hw = Math.round(hh * aspect);
+      g.save();
+      g.shadowColor = "rgba(0,0,0,0.6)";
+      g.shadowBlur = 6;
+      g.shadowOffsetX = 2;
+      g.shadowOffsetY = 4;
+      for (let i = 0; i < count; i++) {
+        const hx = 34 + (W - 68) * (i / Math.max(1, count - 1));
+        g.drawImage(IMG.hedgehog, hx - hw / 2, wy - 32, hw, hh);
+      }
+      g.restore();
     }
 
-    // Recessed steel sliding rail track
-    const ry = railY();
-    g.fillStyle = "#0f172a";
-    g.fillRect(8, ry - 12, W - 16, 24);
-    const railGrad = g.createLinearGradient(0, ry - 10, 0, ry + 10);
-    railGrad.addColorStop(0, "#94a3b8");
-    railGrad.addColorStop(0.2, "#334155");
-    railGrad.addColorStop(0.8, "#1e293b");
-    railGrad.addColorStop(1, "#64748b");
-    g.fillStyle = railGrad;
-    g.fillRect(10, ry - 10, W - 20, 20);
-    // Rail ties
-    g.fillStyle = "rgba(15,23,42,0.75)";
-    for (let x = 16; x < W - 16; x += 12) {
-      g.fillRect(x, ry - 7, 4, 14);
-    }
-    g.strokeStyle = "#cbd5e1";
-    g.lineWidth = 1.5;
-    g.beginPath();
-    g.moveTo(10, ry - 10); g.lineTo(W - 10, ry - 10);
-    g.moveTo(10, ry + 10); g.lineTo(W - 10, ry + 10);
-    g.stroke();
-
-    // Helipad H decal
+    // Subtle Helipad H decal on center of lower steel deck
     g.save();
-    g.fillStyle = "rgba(15,23,42,0.45)";
-    g.strokeStyle = "rgba(250,204,21,0.55)";
+    g.fillStyle = "rgba(15,23,42,0.38)";
+    g.strokeStyle = "rgba(250,204,21,0.52)";
     g.lineWidth = 2;
     g.beginPath();
-    g.arc(W / 2, auxY(), 18, 0, Math.PI * 2);
+    g.arc(W / 2, auxY(), 17, 0, Math.PI * 2);
     g.fill();
     g.stroke();
-    g.fillStyle = "rgba(254,240,138,0.65)";
-    g.font = "900 15px -apple-system, sans-serif";
+    g.fillStyle = "rgba(254,240,138,0.68)";
+    g.font = "900 14px -apple-system, sans-serif";
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.fillText("H", W / 2, auxY() + 1);
@@ -1425,41 +1412,53 @@ export function buildGameHtml(initialSaveJson: string): string {
       }
     }
 
-    // 4 Auxiliary Green Tank pads & sprites
+    // 4 Auxiliary Green Tank pads & Lv1/Lv2/Lv3 sprites
     const auxPos = auxSlotPositions();
+    const auxSizes = [0, 40, 46, 54];
     for (let i = 0; i < 4; i++) {
       const pos = auxPos[i];
       const tier = save.auxSlots[i] || 0;
-      ctx.fillStyle = tier > 0 ? "#0f172a" : "rgba(15, 23, 42, 0.72)";
-      ctx.strokeStyle = tier === 3 ? "#fde047" : (tier > 0 ? "#4ade80" : "rgba(148, 163, 184, 0.4)");
-      ctx.lineWidth = 2;
+      ctx.save();
+      ctx.fillStyle = tier > 0 ? "rgba(15, 23, 42, 0.34)" : "rgba(15, 23, 42, 0.58)";
+      ctx.strokeStyle = tier === 3 ? "#fde047" : (tier === 2 ? "#4ade80" : (tier === 1 ? "rgba(134, 239, 172, 0.75)" : "rgba(148, 163, 184, 0.45)"));
+      ctx.lineWidth = tier === 3 ? 2.4 : 1.8;
+      if (tier === 3) {
+        ctx.shadowColor = "rgba(250, 204, 21, 0.55)";
+        ctx.shadowBlur = 10;
+      }
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y, 22, 0, Math.PI * 2);
+      ctx.arc(pos.x, pos.y, tier === 3 ? 23 : 20, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
 
+      const auxSpr = tier > 0 ? (IMG["aux_tank_lv" + tier] || IMG.aux_tank_lv1) : null;
       if (tier === 0) {
-        ctx.fillStyle = "rgba(203, 213, 225, 0.65)";
+        ctx.fillStyle = "rgba(226, 232, 240, 0.72)";
         ctx.font = "800 10px -apple-system, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText("空位", pos.x, pos.y);
-      } else if (IMG.aux_tank) {
-        const s = 38 + tier * 3;
+      } else if (auxSpr) {
+        const s = auxSizes[tier] || 44;
         const recoil = state.auxRecoils[i] || 0;
         ctx.save();
         ctx.translate(pos.x, pos.y);
         ctx.rotate(state.auxAngles[i] + Math.PI / 2);
-        ctx.shadowColor = "rgba(0,0,0,0.6)";
-        ctx.shadowBlur = 6;
+        ctx.shadowColor = "rgba(0,0,0,0.62)";
+        ctx.shadowBlur = 7;
         ctx.shadowOffsetY = 3;
-        ctx.drawImage(IMG.aux_tank, -s / 2, -s / 2 + recoil, s, s);
+        ctx.drawImage(auxSpr, -s / 2, -s / 2 + recoil, s, s);
         ctx.restore();
-        // Tier star badge
-        ctx.fillStyle = "#fde047";
+        // Tier star badge with crisp outline
+        ctx.save();
         ctx.font = "900 9px -apple-system, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("★".repeat(tier), pos.x, pos.y + 27);
+        ctx.fillStyle = "rgba(2, 6, 23, 0.9)";
+        ctx.fillText("★".repeat(tier), pos.x + 1, pos.y + 26);
+        ctx.fillStyle = tier === 3 ? "#fde047" : "#bbf7d0";
+        ctx.fillText("★".repeat(tier), pos.x, pos.y + 25);
+        ctx.restore();
       }
     }
 
@@ -1832,15 +1831,20 @@ export function buildGameHtml(initialSaveJson: string): string {
         </div>\`;
       }).join("");
     } else if (armoryTab === "aux") {
-      const tierNames = ["未部署", "Lv.1 轻型绿坦", "Lv.2 双管速射坦", "Lv.3 重装防空坦"];
+      const tierNames = ["未部署", "Lv.1 单管轻型坦", "Lv.2 双管速射坦", "Lv.3 精英防空重坦"];
       bodyHtml = save.auxSlots.map((tier, idx) => {
         const maxed = tier >= 3;
         const cost = tier === 0 ? 110 + idx * 55 : (tier === 1 ? 160 : 280);
         const afford = !maxed && save.silver >= cost;
+        const previewTier = Math.max(1, tier);
+        const thumbUri = SPRITE_URIS["aux_tank_lv" + previewTier] || "";
         return \`<div class="card">
-          <div class="card-info">
-            <div class="card-title">阵地 #\${idx + 1} · \${tierNames[tier]}</div>
-            <div class="card-sub">\${tier === 0 ? "部署自动索敌的绿色辅助坦克" : (maxed ? "已满级 · 具备防空加成与范围溅射" : "升级后获得更高射速与重型防空炮")}</div>
+          <div class="card-left">
+            <div class="aux-thumb lv\${tier}"><img src="\${thumbUri}" alt="" style="opacity:\${tier === 0 ? 0.42 : 1}" /></div>
+            <div class="card-info">
+              <div class="card-title">阵地 #\${idx + 1} · \${tierNames[tier]}</div>
+              <div class="card-sub">\${tier === 0 ? "部署自动索敌的绿色轻型副炮" : (maxed ? "已满级 · 双炮+侧翼导弹防空溅射" : "升级后更换更强外观与火力")}</div>
+            </div>
           </div>
           <button class="buy-btn" data-aux="\${idx}" data-cost="\${cost}" \${afford ? "" : "disabled"}>\${maxed ? "已满级" : "⚙ " + cost}</button>
         </div>\`;
