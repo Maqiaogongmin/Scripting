@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | [坦克塔防 HD](scripts/Tank-Defense-HD) | 手绘竖屏坦克塔防，升级主炮、维修阵地，还能重打关卡挑战三星。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FTank-Defense-HD%22%5D) |
 | [数独之美](scripts/Clear-Sudoku-9) | 极简 9×9 数独，支持每日挑战、笔记、提示、统计、成就和主题切换。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FClear-Sudoku-9%22%5D) |
+| [Delta GBA](scripts/Delta-GBA) | 离线 GBA 模拟器，支持本地导入 `.gba`、倍速和电池存档。游戏文件需自行准备。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FDelta-GBA%22%5D) |
 
 ## 工具与组件
 
