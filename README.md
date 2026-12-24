@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | [NBA 赛程 · Glass](scripts/NBA-Glass) | 近期赛程和赛果、东西部排行、球员资料与虎扑评分、多尺寸桌面组件 | [点击安装](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FNBA-Glass%22%5D) |
 | [豆瓣书影音](scripts/Douban-Media) | 豆瓣影视、图书、专辑与评论，小、中、大三种桌面封面组件 | [点击安装](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FDouban-Media%22%5D) |
-| [Clear 数独 9](scripts/Clear-Sudoku-9) | 极简 9×9 数独，支持每日挑战、笔记、提示、统计、成就与多主题切换 | [点击安装](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FClear-Sudoku-9%22%5D) |
+| [数独之美](scripts/Clear-Sudoku-9) | 极简 9×9 数独，支持每日挑战、笔记、提示、统计、成就与多主题切换 | [点击安装](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FClear-Sudoku-9%22%5D) |
 
 先在 iPhone / iPad 上安装 [Scripting App](https://scripting.fun/)，再通过上方链接导入脚本。
 
