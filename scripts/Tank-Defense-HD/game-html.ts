@@ -716,11 +716,12 @@ export function buildGameHtml(initialSaveJson: string): string {
     { id: "snow", name: "雪地要塞防线", tint: "rgba(186, 230, 253, 0.34)" },
   ];
 
-  const DECK_H = 128;
+  const DECK_H = 156;
   function currentTheme(lvl) { return THEMES[(lvl - 1) % THEMES.length]; }
   function wallY() { return H - DECK_H; }
   function railY() { return wallY() + Math.round(DECK_H * 0.315); }
-  function auxY() { return wallY() + Math.round(DECK_H * 0.74); }
+  function auxY() { return wallY() + Math.round(DECK_H * 0.56); }
+  function bldgY() { return wallY() + Math.round(DECK_H * 0.83); }
 
   function buildTerrain(lvl) {
     const t = currentTheme(lvl);
@@ -830,22 +831,6 @@ export function buildGameHtml(initialSaveJson: string): string {
       g.restore();
     }
 
-    // Subtle Helipad H decal on center of lower steel deck
-    g.save();
-    g.fillStyle = "rgba(15,23,42,0.38)";
-    g.strokeStyle = "rgba(250,204,21,0.52)";
-    g.lineWidth = 2;
-    g.beginPath();
-    g.arc(W / 2, auxY(), 17, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-    g.fillStyle = "rgba(254,240,138,0.68)";
-    g.font = "900 14px -apple-system, sans-serif";
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.fillText("H", W / 2, auxY() + 1);
-    g.restore();
-
     terrainCanvas = off;
   }
 
@@ -905,9 +890,37 @@ export function buildGameHtml(initialSaveJson: string): string {
     return queue;
   }
 
+  function createBuildings(maxTotalHp) {
+    const defs = [
+      { id: 0, sprite: "building_silver", name: "西侧仓库", xFrac: 0.14, w: 26, h: 46 },
+      { id: 1, sprite: "building_helipad", name: "指挥停机坪", xFrac: 0.38, w: 46, h: 46 },
+      { id: 2, sprite: "building_brown", name: "军需仓库", xFrac: 0.62, w: 30, h: 46 },
+      { id: 3, sprite: "building_silver", name: "东侧仓库", xFrac: 0.86, w: 26, h: 46 },
+    ];
+    const basePer = Math.floor(maxTotalHp / 4);
+    const rem = maxTotalHp - basePer * 4;
+    return defs.map((d, idx) => {
+      const hp = basePer + (idx < rem ? 1 : 0);
+      return { ...d, hp, maxHp: hp, destroyed: false, hitFlash: 0 };
+    });
+  }
+
+  function recalcBaseHp() {
+    if (!state || !state.buildings) return;
+    let cur = 0;
+    let max = 0;
+    for (const b of state.buildings) {
+      cur += Math.max(0, b.hp);
+      max += b.maxHp;
+    }
+    state.baseHp = cur;
+    state.maxBaseHp = max;
+  }
+
   function startLevel(level) {
     const stats = derivedStats();
     const queue = buildWaveQueue(level);
+    const buildings = createBuildings(stats.maxBaseHp);
     state = {
       level,
       running: true,
@@ -915,6 +928,9 @@ export function buildGameHtml(initialSaveJson: string): string {
       ended: false,
       speed: 1,
       weapon: "ap",
+      buildings,
+      aliveBuildings: buildings.length,
+      stars: 3,
       baseHp: stats.maxBaseHp,
       maxBaseHp: stats.maxBaseHp,
       shieldHp: stats.maxShield,
@@ -961,7 +977,7 @@ export function buildGameHtml(initialSaveJson: string): string {
 
   function auxSlotPositions() {
     const y = auxY();
-    const xs = [W * 0.13, W * 0.33, W * 0.67, W * 0.87];
+    const xs = [W * 0.14, W * 0.38, W * 0.62, W * 0.86];
     return xs.map((x) => ({ x, y }));
   }
 
@@ -1291,11 +1307,14 @@ export function buildGameHtml(initialSaveJson: string): string {
       e.fireCd -= dt * spMult;
       if (e.y > 26 && e.fireCd <= 0) {
         e.fireCd = e.fireRate;
-        const aimX = state.playerX + (Math.random() * 58 - 29);
-        const ang = Math.atan2(wallY() - e.y, aimX - e.x);
+        const aliveBldgs = state.buildings.filter((b) => b.hp > 0);
+        const targetBldg = aliveBldgs.length > 0 ? aliveBldgs[Math.floor(Math.random() * aliveBldgs.length)] : null;
+        const aimX = (targetBldg ? targetBldg.xFrac * W : state.playerX) + (Math.random() * 48 - 24);
+        const aimY = bldgY();
+        const ang = Math.atan2(aimY - e.y, aimX - e.x);
         const shots = e.type === "boss" ? 3 : (e.type === "heavy" ? 2 : 1);
         for (let s = 0; s < shots; s++) {
-          const spread = shots === 1 ? 0 : (s - (shots - 1) / 2) * 0.2;
+          const spread = shots === 1 ? 0 : (s - (shots - 1) / 2) * 0.18;
           state.enemyBullets.push({
             x: e.x,
             y: e.y + e.radius * 0.7,
@@ -1303,14 +1322,33 @@ export function buildGameHtml(initialSaveJson: string): string {
             vy: Math.sin(ang + spread) * (e.type === "boss" ? 225 : 198),
             angle: ang + spread,
             dmg: e.dmg,
-            color: e.type === "boss" ? "#f43f5e" : "#fbbf24",
+            isBoss: e.type === "boss",
+            color: e.type === "boss" ? "#f43f5e" : "#ef4444",
           });
         }
       }
     }
     state.enemies = state.enemies.filter((e) => !e.dead);
 
-    // Enemy bullets vs Shield & Wall
+    // Update building hit flashes & rising smoke on craters
+    const byPos = bldgY();
+    for (const b of state.buildings) {
+      if (b.hitFlash > 0) b.hitFlash = Math.max(0, b.hitFlash - dt);
+      if (b.destroyed && Math.random() < dt * 4.5) {
+        state.particles.push({
+          x: b.xFrac * W + (Math.random() - 0.5) * 18,
+          y: byPos + (Math.random() - 0.5) * 10,
+          vx: (Math.random() - 0.5) * 12,
+          vy: -18 - Math.random() * 18,
+          r: 3 + Math.random() * 4,
+          color: "rgba(71, 85, 105, 0.55)",
+          life: 0.65,
+          maxLife: 0.65,
+        });
+      }
+    }
+
+    // Enemy missiles vs Shield & Destructible Base Buildings
     const shieldW = state.shieldOverdrive > 0 ? 78 : 52;
     const shieldY = railY() - 34;
     for (const eb of state.enemyBullets) {
@@ -1337,12 +1375,50 @@ export function buildGameHtml(initialSaveJson: string): string {
         }
         continue;
       }
-      if (eb.y >= wallY()) {
+      if (eb.y >= byPos - 30) {
+        let hitBldg = null;
+        for (const b of state.buildings) {
+          if (b.hp <= 0) continue;
+          const bx = b.xFrac * W;
+          if (Math.abs(eb.x - bx) <= b.w * 0.54 + 4 && Math.abs(eb.y - byPos) <= b.h * 0.52 + 4) {
+            hitBldg = b;
+            break;
+          }
+        }
+        if (hitBldg) {
+          eb.dead = true;
+          const bx = hitBldg.xFrac * W;
+          hitBldg.hp = Math.max(0, hitBldg.hp - eb.dmg);
+          hitBldg.hitFlash = 0.14;
+          recalcBaseHp();
+          state.shake = Math.max(state.shake, 5.5);
+          addExplosion(eb.x, eb.y, 18, false);
+          addFloatText(bx, byPos - hitBldg.h * 0.45, "-" + eb.dmg, "#f87171");
+          if (hitBldg.hp <= 0 && !hitBldg.destroyed) {
+            hitBldg.destroyed = true;
+            SFX.boom();
+            state.shake = Math.max(state.shake, 11);
+            addExplosion(bx, byPos, 34, true);
+            showToast(hitBldg.name + " 被摧毁！");
+          }
+          continue;
+        }
+      }
+      if (eb.y >= H - 4 || eb.x < -20 || eb.x > W + 20) {
         eb.dead = true;
-        state.baseHp = Math.max(0, state.baseHp - eb.dmg);
-        state.shake = Math.max(state.shake, 5.5);
-        addExplosion(eb.x, wallY(), 16, false);
-        addFloatText(eb.x, wallY() - 14, "-" + eb.dmg, "#f87171");
+        if (eb.y >= H - 4) {
+          for (let i = 0; i < 5; i++) {
+            state.particles.push({
+              x: eb.x, y: H - 6,
+              vx: (Math.random() - 0.5) * 90,
+              vy: -25 - Math.random() * 55,
+              r: 2,
+              color: i % 2 === 0 ? "#fb923c" : "#94a3b8",
+              life: 0.18,
+              maxLife: 0.18,
+            });
+          }
+        }
       }
     }
     state.enemyBullets = state.enemyBullets.filter((b) => !b.dead);
@@ -1364,13 +1440,18 @@ export function buildGameHtml(initialSaveJson: string): string {
     // Victory / Defeat
     if (state.baseHp <= 0) {
       state.ended = true;
+      state.aliveBuildings = 0;
+      state.stars = 0;
       save.bestScore = Math.max(save.bestScore, state.score);
       persistLocal();
       openResultModal(false);
     } else if (state.waveQueue.length === 0 && state.enemies.length === 0) {
       state.ended = true;
-      const bonusGold = 1 + (state.level % 2 === 0 ? 1 : 0);
-      const bonusSilver = 50 + state.level * 15;
+      const aliveCount = state.buildings.filter((b) => b.hp > 0).length;
+      state.aliveBuildings = aliveCount;
+      state.stars = aliveCount >= 4 ? 3 : (aliveCount >= 2 ? 2 : 1);
+      const bonusGold = 1 + (state.level % 2 === 0 ? 1 : 0) + (aliveCount === 4 ? 1 : 0);
+      const bonusSilver = 50 + state.level * 15 + aliveCount * 15;
       save.gold += bonusGold;
       save.silver += bonusSilver;
       state.earnedGold += bonusGold;
@@ -1414,20 +1495,20 @@ export function buildGameHtml(initialSaveJson: string): string {
 
     // 4 Auxiliary Green Tank pads & Lv1/Lv2/Lv3 sprites
     const auxPos = auxSlotPositions();
-    const auxSizes = [0, 40, 46, 54];
+    const auxSizes = [0, 34, 40, 46];
     for (let i = 0; i < 4; i++) {
       const pos = auxPos[i];
       const tier = save.auxSlots[i] || 0;
       ctx.save();
       ctx.fillStyle = tier > 0 ? "rgba(15, 23, 42, 0.34)" : "rgba(15, 23, 42, 0.58)";
       ctx.strokeStyle = tier === 3 ? "#fde047" : (tier === 2 ? "#4ade80" : (tier === 1 ? "rgba(134, 239, 172, 0.75)" : "rgba(148, 163, 184, 0.45)"));
-      ctx.lineWidth = tier === 3 ? 2.4 : 1.8;
+      ctx.lineWidth = tier === 3 ? 2.2 : 1.6;
       if (tier === 3) {
         ctx.shadowColor = "rgba(250, 204, 21, 0.55)";
-        ctx.shadowBlur = 10;
+        ctx.shadowBlur = 8;
       }
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y, tier === 3 ? 23 : 20, 0, Math.PI * 2);
+      ctx.arc(pos.x, pos.y, tier === 3 ? 19 : 16, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
@@ -1435,31 +1516,71 @@ export function buildGameHtml(initialSaveJson: string): string {
       const auxSpr = tier > 0 ? (IMG["aux_tank_lv" + tier] || IMG.aux_tank_lv1) : null;
       if (tier === 0) {
         ctx.fillStyle = "rgba(226, 232, 240, 0.72)";
-        ctx.font = "800 10px -apple-system, sans-serif";
+        ctx.font = "800 9px -apple-system, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText("空位", pos.x, pos.y);
       } else if (auxSpr) {
-        const s = auxSizes[tier] || 44;
+        const s = auxSizes[tier] || 38;
         const recoil = state.auxRecoils[i] || 0;
         ctx.save();
         ctx.translate(pos.x, pos.y);
         ctx.rotate(state.auxAngles[i] + Math.PI / 2);
         ctx.shadowColor = "rgba(0,0,0,0.62)";
-        ctx.shadowBlur = 7;
+        ctx.shadowBlur = 6;
         ctx.shadowOffsetY = 3;
         ctx.drawImage(auxSpr, -s / 2, -s / 2 + recoil, s, s);
         ctx.restore();
-        // Tier star badge with crisp outline
         ctx.save();
-        ctx.font = "900 9px -apple-system, sans-serif";
+        ctx.font = "900 8px -apple-system, sans-serif";
         ctx.textAlign = "center";
         ctx.fillStyle = "rgba(2, 6, 23, 0.9)";
-        ctx.fillText("★".repeat(tier), pos.x + 1, pos.y + 26);
+        ctx.fillText("★".repeat(tier), pos.x + 1, pos.y + 21);
         ctx.fillStyle = tier === 3 ? "#fde047" : "#bbf7d0";
-        ctx.fillText("★".repeat(tier), pos.x, pos.y + 25);
+        ctx.fillText("★".repeat(tier), pos.x, pos.y + 20);
         ctx.restore();
       }
+    }
+
+    // 4 Destructible Base Buildings & vertical HP bars (authentic back-row warehouse mechanics)
+    const byDraw = bldgY();
+    for (const b of state.buildings) {
+      const bx = b.xFrac * W;
+      if (b.destroyed || b.hp <= 0) {
+        if (IMG.crater) {
+          ctx.save();
+          ctx.globalAlpha = 0.92;
+          ctx.drawImage(IMG.crater, bx - 24, byDraw - 24, 48, 48);
+          ctx.restore();
+        }
+        continue;
+      }
+      const bSpr = IMG[b.sprite];
+      if (bSpr) {
+        ctx.save();
+        ctx.shadowColor = "rgba(0,0,0,0.65)";
+        ctx.shadowBlur = 7;
+        ctx.shadowOffsetX = 2;
+        ctx.shadowOffsetY = 4;
+        ctx.drawImage(bSpr, bx - b.w / 2, byDraw - b.h / 2, b.w, b.h);
+        if (b.hitFlash > 0) {
+          ctx.globalCompositeOperation = "lighter";
+          ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+          ctx.fillRect(bx - b.w / 2, byDraw - b.h / 2, b.w, b.h);
+        }
+        ctx.restore();
+      }
+      // Vertical HP bar to the left of each surviving building
+      const barW = 4;
+      const barH = b.h - 4;
+      const barX = bx - b.w / 2 - 7;
+      const barY = byDraw - barH / 2;
+      const ratio = Math.max(0, Math.min(1, b.hp / b.maxHp));
+      const fillH = barH * ratio;
+      ctx.fillStyle = "rgba(2, 6, 23, 0.88)";
+      ctx.fillRect(barX - 1, barY - 1, barW + 2, barH + 2);
+      ctx.fillStyle = ratio > 0.6 ? "#22c55e" : (ratio > 0.3 ? "#facc15" : "#ef4444");
+      ctx.fillRect(barX, barY + (barH - fillH), barW, fillH);
     }
 
     // Main Sliding Turret Sprite (pivots around golden core at y=0.68)
@@ -1614,18 +1735,26 @@ export function buildGameHtml(initialSaveJson: string): string {
       ctx.restore();
     }
 
-    // Enemy Plasma/Artillery Orbs
+    // Enemy Elongated Glowing Red Missiles
     for (const eb of state.enemyBullets) {
       ctx.save();
+      ctx.translate(eb.x, eb.y);
+      ctx.rotate(eb.angle);
+      const len = eb.isBoss ? 15 : 12;
+      const wid = eb.isBoss ? 5.6 : 4.2;
       ctx.shadowColor = eb.color;
-      ctx.shadowBlur = 8;
-      ctx.fillStyle = eb.color;
+      ctx.shadowBlur = 10;
+      const mg = ctx.createLinearGradient(-len, 0, len * 0.6, 0);
+      mg.addColorStop(0, "rgba(239, 68, 68, 0.05)");
+      mg.addColorStop(0.45, eb.color);
+      mg.addColorStop(1, "#fef08a");
+      ctx.fillStyle = mg;
       ctx.beginPath();
-      ctx.arc(eb.x, eb.y, 4.5, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, len, wid * 0.5, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#fff7ed";
+      ctx.fillStyle = "#fff1f2";
       ctx.beginPath();
-      ctx.arc(eb.x, eb.y, 2, 0, Math.PI * 2);
+      ctx.ellipse(len * 0.32, 0, len * 0.32, wid * 0.22, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -1694,8 +1823,12 @@ export function buildGameHtml(initialSaveJson: string): string {
   // --- HUD & Modals ---
   function syncHud() {
     if (!state) return;
-    const hpPct = Math.max(0, Math.min(100, (state.baseHp / state.maxBaseHp) * 100));
-    document.getElementById("hp-fill").style.width = hpPct + "%";
+    const hpPct = Math.max(0, Math.min(100, (state.baseHp / Math.max(1, state.maxBaseHp)) * 100));
+    const hpFill = document.getElementById("hp-fill");
+    hpFill.style.width = hpPct + "%";
+    hpFill.style.background = hpPct > 60
+      ? "linear-gradient(180deg, #4ade80, #16a34a)"
+      : (hpPct > 30 ? "linear-gradient(180deg, #fde047, #eab308)" : "linear-gradient(180deg, #fb7185, #dc2626)");
     document.getElementById("hp-text").textContent = \`\${Math.ceil(state.baseHp)}/\${state.maxBaseHp}\`;
     document.getElementById("level-pill").textContent = \`第 \${state.level} 关\`;
 
@@ -1785,11 +1918,18 @@ export function buildGameHtml(initialSaveJson: string): string {
   function openResultModal(victory) {
     activeModal = "result";
     const box = document.getElementById("modal-box");
+    const starStr = victory ? ("★".repeat(state.stars || 1) + "☆".repeat(3 - (state.stars || 1))) : "☆☆☆";
+    const aliveNum = state.aliveBuildings || 0;
     box.innerHTML = \`
-      <div class="modal-header"><div class="modal-title">\${victory ? "防线守卫成功！" : "基地失守"}</div></div>
+      <div class="modal-header">
+        <div class="modal-title">\${victory ? "防线守卫成功！" : "基地仓库全毁"}</div>
+        <div class="gold-txt" style="font-size:17px;letter-spacing:2px">\${starStr}</div>
+      </div>
       <div class="summary-grid">
         <div class="stat-box"><small>本关获得银币</small><strong class="silver-txt">+\${state.earnedSilver} ⚙</strong></div>
         <div class="stat-box"><small>本关获得金币</small><strong class="gold-txt">+\${state.earnedGold} ★</strong></div>
+        <div class="stat-box"><small>建筑完好度</small><strong>\${aliveNum} / 4 座</strong></div>
+        <div class="stat-box"><small>完好奖励</small><strong class="gold-txt">\${aliveNum === 4 ? "满分 +1★" : "+" + (aliveNum * 15) + " ⚙"}</strong></div>
       </div>
       <div class="primary-row">
         <button class="action-btn" id="r-armory">军械库升级</button>
@@ -1893,8 +2033,16 @@ export function buildGameHtml(initialSaveJson: string): string {
         if (state && !state.ended) {
           const st = derivedStats();
           const hpDiff = st.maxBaseHp - state.maxBaseHp;
-          state.maxBaseHp = st.maxBaseHp;
-          state.baseHp = Math.min(state.maxBaseHp, state.baseHp + Math.max(0, hpDiff));
+          if (hpDiff > 0 && state.buildings) {
+            const per = Math.floor(hpDiff / 4);
+            const rem = hpDiff - per * 4;
+            state.buildings.forEach((b, i) => {
+              const add = per + (i < rem ? 1 : 0);
+              b.maxHp += add;
+              if (!b.destroyed && b.hp > 0) b.hp = Math.min(b.maxHp, b.hp + add);
+            });
+            recalcBaseHp();
+          }
           state.maxShield = st.maxShield;
           state.shieldHp = Math.min(state.maxShield, state.shieldHp + 15);
         }
