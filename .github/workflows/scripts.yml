@@ -1,0 +1,32 @@
+name: Check and package scripts
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm test
+      - name: Package registered scripts
+        shell: bash
+        run: |
+          jq -er '.scripts[].path' scripting-repo.json | while IFS= read -r path; do
+            python3 tools/package_scripts.py "${path#scripts/}"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: scripting-packages
+          path: dist/*.zip
+          if-no-files-found: error

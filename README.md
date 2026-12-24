@@ -1,45 +1,33 @@
-# Scripting
+# Scripting 脚本合集
 
-我的 Scripting App 脚本合集，持续更新。
+在 iPhone 或 iPad 安装 [Scripting](https://www.scripting.fun/)，点下方的「安装」，然后在 App 里确认导入。
 
-| 脚本 | 功能 | 安装 |
+## 游戏
+
+| 脚本 | 功能 | 导入 Scripting |
 | --- | --- | --- |
-| [NBA 赛程 · Glass](scripts/NBA-Glass) | 近期赛程和赛果、东西部排行、球员资料与虎扑评分、多尺寸桌面组件 | [点击安装](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FNBA-Glass%22%5D) |
-| [豆瓣书影音](scripts/Douban-Media) | 豆瓣影视、图书、专辑与评论，小、中、大三种桌面封面组件 | [点击安装](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FDouban-Media%22%5D) |
-| [数独之美](scripts/Clear-Sudoku-9) | 极简 9×9 数独，支持每日挑战、笔记、提示、统计、成就与多主题切换 | [点击安装](https://scripting.fun/import_scripts?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FClear-Sudoku-9%22%5D) |
+| [坦克塔防 HD](scripts/Tank-Defense-HD) | 手绘竖屏坦克塔防，升级主炮、维修阵地，还能重打关卡挑战三星。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FTank-Defense-HD%22%5D) |
+| [数独之美](scripts/Clear-Sudoku-9) | 极简 9×9 数独，支持每日挑战、笔记、提示、统计、成就和主题切换。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FClear-Sudoku-9%22%5D) |
+| [坦克塔防](scripts/Tank-Defense) | 竖屏坦克塔防原版，支持滑轨主炮、副炮升级、双武器切换和能量技能。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FTank-Defense%22%5D) |
 
-先在 iPhone / iPad 上安装 [Scripting App](https://scripting.fun/)，再通过上方链接导入脚本。
+## 工具与组件
 
-这些脚本都使用固定的 GitHub 目录。通过旧版 ZIP 安装的用户，可以在原脚本的设置里将远程来源改成下列对应地址，再检查更新。
+| 脚本 | 功能 | 导入 Scripting |
+| --- | --- | --- |
+| [NBA赛程](scripts/NBA-Glass) | 查看赛程、赛果、排行、球员数据、英文资讯和虎扑评分，支持桌面组件。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FNBA-Glass%22%5D) |
+| [豆瓣书影音](scripts/Douban-Media) | 查影视、图书、音乐和评论，把喜欢的海报或封面放上主屏幕。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FDouban-Media%22%5D) |
 
-```text
-https://github.com/Maqiaogongmin/Scripting/tree/main/scripts/NBA-Glass
-https://github.com/Maqiaogongmin/Scripting/tree/main/scripts/Douban-Media
-https://github.com/Maqiaogongmin/Scripting/tree/main/scripts/Clear-Sudoku-9
-```
+## 更新脚本
 
-想自动安装后续版本，请在该脚本设置中启用定时检查，并打开 Scripting 的全局自动更新开关。
+通过上方链接导入的脚本可以在 Scripting 的「远程资源」里检查更新。旧版 ZIP 用户也可以在原脚本的「远程资源」中粘贴表格第一列对应的 GitHub 目录地址，然后点「立即更新」。
 
-## 仓库结构
+## 源码与打包
 
-- `scripts/`：各脚本的完整运行源码。
-- `tools/`：打包工具。
-- [Releases](https://github.com/Maqiaogongmin/Scripting/releases)：可直接导入的 ZIP 安装包及版本记录。
+各脚本的源码位于 [`scripts/`](scripts/)，发现清单见 [`scripting-repo.json`](scripting-repo.json)。推送到 `main` 后，[GitHub Actions](https://github.com/Maqiaogongmin/Scripting/actions/workflows/scripts.yml)会运行测试并打包清单里的脚本。每次运行的 `scripting-packages` 附件里有各脚本的 ZIP。历史版本见 [Releases](https://github.com/Maqiaogongmin/Scripting/releases)。
 
-## 从源码打包
+本地运行测试和打包（Node.js 24+、Python 3）
 
 ```sh
-python3 tools/package_scripts.py NBA-Glass
+npm test
+python3 tools/package_scripts.py Tank-Defense-HD
 ```
-
-生成 `dist/NBA-Glass.zip`，通过 Scripting 导入。
-
-## 数据层回归检查
-
-使用 Node.js 24 或更新版本：
-
-```sh
-node --test tests/*.test.mjs
-```
-
-测试样本仅保留本场公开赛程与球员技术统计；不包含用户评论、登录数据或开发环境配置。
