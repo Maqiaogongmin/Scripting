@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { registerHooks } from 'node:module'
 import path from 'node:path'
 import vm from 'node:vm'
@@ -10,6 +11,9 @@ const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (context.parentURL?.startsWith(root.href)) {
       if (specifier === 'scripting') return nextResolve(nativePath, context)
+      if (specifier === 'node:fs/promises') {
+        return nextResolve('data:text/javascript,export const open = (...args) => globalThis.openRomFixture(...args)', context)
+      }
       if (specifier.startsWith('./')) return nextResolve(specifier + '.ts', context)
     }
     return nextResolve(specifier, context)
@@ -17,7 +21,7 @@ const hooks = registerHooks({
 })
 const storage = await import(new URL('storage-bridge.ts', root))
 const { buildEmulatorHtml } = await import(new URL('emulator-html.ts', root))
-const { EMU_WASM_BASE64, EMU_WASM_BYTE_LENGTH } = await import(new URL('emu-core.ts', root))
+const { EMU_JS_SOURCE, EMU_WASM_BASE64, EMU_WASM_BYTE_LENGTH } = await import(new URL('emu-core.ts', root))
 hooks.deregister()
 
 const documents = '/Documents'
@@ -26,6 +30,7 @@ const files = new Map()
 const data = (bytes) => ({
   size: bytes.length,
   slice: (start, end) => data(bytes.subarray(start, end)),
+  toUint8Array: () => bytes,
   toBase64String: () => bytes.toString('base64'),
 })
 
@@ -39,8 +44,21 @@ globalThis.FileManager = {
     .filter((file) => path.dirname(file) === directory),
   readAsData: async (file) => data(files.get(file)),
   writeAsData: async (file, value) => files.set(file, Buffer.from(value.toBase64String(), 'base64')),
+  remove: async (file) => files.delete(file),
 }
 globalThis.Data = { fromBase64String: (base64) => data(Buffer.from(base64, 'base64')) }
+globalThis.Crypto = {
+  sha256: (value) => ({ toHexString: () => createHash('sha256').update(value.toUint8Array()).digest('hex') }),
+}
+globalThis.Dialog = { confirm: async () => true }
+globalThis.openRomFixture = async (file) => ({
+  async read(buffer, offset, length, position) {
+    const bytes = files.get(file).subarray(position, position + length)
+    buffer.set(bytes, offset)
+    return { bytesRead: bytes.length, buffer }
+  },
+  async close() {},
+})
 
 test('the packaged HTML contains executable scripts and a local single-threaded WASM core', () => {
   const html = buildEmulatorHtml(storage.DEFAULT_PREFS)
@@ -51,12 +69,61 @@ test('the packaged HTML contains executable scripts and a local single-threaded 
   assert.ok(WebAssembly.validate(binary))
 })
 
+test('the WASM core resumes a serialized game and keeps the newer battery bytes', async () => {
+  const core = {
+    Module: {
+      wasmBinary: Buffer.from(EMU_WASM_BASE64, 'base64'),
+      print() {},
+    },
+    console,
+    writeAudio() {},
+    TextDecoder,
+    TextEncoder,
+  }
+  const ready = new Promise((resolve) => { core.wasmReady = resolve })
+  vm.runInNewContext(EMU_JS_SOURCE, core)
+  await ready
+  const module = core.Module
+  const heap = module.HEAPU8
+  const rom = module._emuGetSymbol(1)
+  const battery = module._emuGetSymbol(2)
+  const framebuffer = module._emuGetSymbol(3)
+  const state = module._emuGetSymbol(5)
+  // A synthetic GBA cartridge runs one ARM branch to itself. No external ROM is needed.
+  heap.set([0xfe, 0xff, 0xff, 0xea], rom)
+  heap.set(Buffer.from('TEST PROGRAMTEST'), rom + 0xa0)
+  heap[rom + 0xb2] = 0x96
+  module._emuLoadROM(0xc0)
+  module._emuResetCpu()
+  module._emuRunFrame(0)
+  const size = module._emuWriteState()
+  assert.equal(size, module._emuStateSize())
+  assert.ok(size > 0)
+  const snapshot = heap.slice(state, state + size)
+  const pixels = heap.slice(framebuffer, framebuffer + 240 * 160 * 4)
+  module._emuRunFrame(1)
+  heap[battery] = 0x37
+  heap.set(snapshot, state)
+  assert.equal(module._emuReadState(size - 1), 0)
+  assert.equal(module._emuReadState(size), 1)
+  assert.equal(heap[battery], 0x37)
+  assert.deepEqual(heap.slice(framebuffer, framebuffer + pixels.length), pixels)
+  module._emuRunFrame(0)
+})
+
 test('the game library handles either form of directory listing and skips .gba directories', async () => {
-  files.set(path.join(roms, 'test.gba'), Buffer.alloc(32))
+  const rom = Buffer.alloc(0xc0)
+  rom.write('BPEJ01', 0xac)
+  rom[0xb2] = 0x96
+  files.set(path.join(roms, 'test.gba'), rom)
+  await storage.saveBatteryBase64('BPEJ01', Buffer.alloc(128 * 1024, 0x9b).toString('base64'))
   files.set(path.join(roms, 'directory.gba'), null)
   const readDirectory = FileManager.readDirectory
   try {
-    assert.deepEqual((await storage.listRoms()).map((entry) => entry.fileName), ['test.gba'])
+    const library = await storage.listRoms()
+    assert.deepEqual(library.map((entry) => entry.fileName), ['test.gba'])
+    assert.equal(library[0].gameId, 'BPEJ01')
+    assert.equal(library[0].battery.size, 128 * 1024)
     FileManager.readDirectory = async (directory) => (await readDirectory(directory)).map((file) => path.basename(file))
     assert.deepEqual((await storage.listRoms()).map((entry) => entry.fileName), ['test.gba'])
   } finally {
@@ -66,11 +133,13 @@ test('the game library handles either form of directory listing and skips .gba d
 
 test('ROM chunks preserve exact bytes, including the last partial chunk', async () => {
   const rom = Buffer.alloc(2 * 1024 * 1024 + 19, 0xe7)
+  rom[0xb2] = 0x96
   rom[1024 * 1024] = 0x23
   files.set(path.join(roms, 'chunk.gba'), rom)
   try {
     const meta = await storage.getRomMeta('chunk.gba')
     assert.equal(meta.size, rom.length)
+    assert.equal(meta.romDigest, createHash('sha256').update(rom).digest('hex'))
     assert.equal(meta.chunkSize, 1024 * 1024)
     const bytes = []
     for (let offset = 0; offset < meta.size; offset += meta.chunkSize) {
@@ -82,6 +151,22 @@ test('ROM chunks preserve exact bytes, including the last partial chunk', async 
   } finally {
     storage.releaseRomCache()
   }
+})
+
+test('instant states are listed with a date and preview and require the same ROM', async () => {
+  const fileName = 'test.gba'
+  const digest = '1'.repeat(64)
+  const state = Buffer.from('serialized CPU state').toString('base64')
+  const preview = Buffer.from('local preview').toString('base64')
+  const id = await storage.writeSaveState(fileName, digest, state, preview)
+  const [entry] = await storage.listSaveStates(fileName)
+  assert.deepEqual(entry, { id, savedAt: Number(id.slice(0, 13)), preview })
+  assert.equal(await storage.readSaveState(fileName, id, digest), state)
+  await assert.rejects(storage.readSaveState(fileName, id, '2'.repeat(64)), /ROM 不匹配/)
+  assert.equal((await storage.listRoms()).find((game) => game.fileName === fileName).preview, preview)
+  await storage.removeSaveState(fileName, id)
+  assert.deepEqual(await storage.listSaveStates(fileName), [])
+  assert.ok(await storage.getBatteryInfo('BPEJ01'))
 })
 
 test('battery load, manual write, export and import share the same bytes and path', async () => {

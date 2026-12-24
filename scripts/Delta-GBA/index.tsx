@@ -4,19 +4,24 @@ import {
   deleteRom,
   ensureDirectories,
   exportSave,
+  getBatteryInfo,
   getRomMeta,
   importRomFromPicker,
   importSave,
   listRoms,
+  listSaveStates,
   loadCheats,
   loadPrefs,
   loadSaveBase64,
   readRomChunk,
+  readSaveState,
   releaseRomCache,
+  removeSaveState,
   saveBatteryBase64,
   saveCheats,
   savePrefs,
   triggerHaptic,
+  writeSaveState,
 } from "./storage-bridge"
 
 async function main() {
@@ -49,6 +54,12 @@ async function main() {
     })
 
     await controller.addScriptMessageHandler("deleteRom", async (params: { fileName: string }) => {
+      if (!(await Dialog.confirm({
+        title: "移除游戏？",
+        message: "将从游戏库移除 ROM。游戏内存档和即时存档会保留。",
+        confirmLabel: "移除",
+        cancelLabel: "取消",
+      }))) return { cancelled: true }
       return await deleteRom(params?.fileName || "")
     })
 
@@ -70,6 +81,45 @@ async function main() {
 
     await controller.addScriptMessageHandler("loadSave", async (params: { gameId: string }) => {
       return await loadSaveBase64(params?.gameId || "")
+    })
+
+    await controller.addScriptMessageHandler("getSaves", async ({ fileName, gameId }: {
+      fileName: string
+      gameId: string
+    }) => ({
+      battery: await getBatteryInfo(gameId),
+      states: await listSaveStates(fileName),
+    }))
+
+    await controller.addScriptMessageHandler("writeState", async (params: {
+      fileName: string
+      romDigest: string
+      base64: string
+      preview: string
+    }) => ({
+      id: await writeSaveState(params.fileName, params.romDigest, params.base64, params.preview),
+    }))
+
+    await controller.addScriptMessageHandler("readState", async ({ fileName, id, romDigest }: {
+      fileName: string
+      id: string
+      romDigest: string
+    }) => ({
+      base64: await readSaveState(fileName, id, romDigest),
+    }))
+
+    await controller.addScriptMessageHandler("removeState", async ({ fileName, id }: {
+      fileName: string
+      id: string
+    }) => {
+      if (!(await Dialog.confirm({
+        title: "删除即时存档？",
+        message: "删除后将无法回到这次保存的画面。",
+        confirmLabel: "删除",
+        cancelLabel: "取消",
+      }))) return { cancelled: true }
+      await removeSaveState(fileName, id)
+      return { ok: true }
     })
 
     await controller.addScriptMessageHandler(

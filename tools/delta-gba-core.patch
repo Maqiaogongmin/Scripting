@@ -1,0 +1,33 @@
+--- a/port-wasm/main.cpp
++++ b/port-wasm/main.cpp
+@@ -8,0 +9 @@
++#include "GBACheats.h"
+@@ -12 +12,0 @@
+-#include "ui.h"
+@@ -14,0 +15,2 @@
++static uint8_t stateBuffer[2 * 1024 * 1024];
++static unsigned stateSize;
+@@ -95,0 +98,19 @@
++unsigned emuWriteState() {
++  return CPUWriteState(stateBuffer, sizeof(stateBuffer));
++}
++
++unsigned emuStateSize() { return stateSize; }
++
++bool emuReadState(unsigned size) {
++  if (!stateSize || size != stateSize) return false;
++  // Loading a point in time must leave the independent battery save intact.
++  static uint8_t battery[LIBRETRO_SAVE_BUF_LEN];
++  memcpy(battery, libretro_save_buf, sizeof(battery));
++  const bool loaded = CPUReadState(stateBuffer, size);
++  memcpy(libretro_save_buf, battery, sizeof(battery));
++  if (loaded) systemDrawScreen();
++  return loaded;
++}
++
++void emuClearCheats() { cheatsDeleteAll(false); }
++
+@@ -115,0 +137 @@
++  stateSize = emuWriteState();
+@@ -133,0 +156 @@
++  if (id == 5) return stateBuffer;

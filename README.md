@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [坦克塔防 HD](scripts/Tank-Defense-HD) | 手绘竖屏坦克塔防，升级主炮、维修阵地，还能重打关卡挑战三星。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FTank-Defense-HD%22%5D) |
 | [数独之美](scripts/Clear-Sudoku-9) | 极简 9×9 数独，支持每日挑战、笔记、提示、统计、成就和主题切换。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FClear-Sudoku-9%22%5D) |
-| [Delta GBA](scripts/Delta-GBA) | 离线 GBA 模拟器，支持本地导入 `.gba`、倍速和电池存档。游戏文件需自行准备。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FDelta-GBA%22%5D) |
+| [Delta GBA](scripts/Delta-GBA) | 离线 GBA 游戏架，支持本地导入 `.gba`、倍速、即时存档和游戏内存档。游戏文件需自行准备。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FDelta-GBA%22%5D) |
 
 ## 工具与组件
 
@@ -30,4 +30,17 @@
 ```sh
 npm test
 python3 tools/package_scripts.py Tank-Defense-HD
+```
+
+### Delta GBA 存档与内核
+
+- 游玩时点「MENU → 保存当前画面」可保存即时存档。回到游戏架，在游戏卡片上点「存档」，选择带缩略图和时间的条目即可续玩。
+- 在游戏自己的菜单里保存后，同一页面的「游戏内存档 (.sav)」会显示保存时间，并提供启动、导入和导出入口。更新脚本后会继续识别既有 `Documents/DeltaGBA/saves/` 内的存档。
+- 即时存档与保存时使用的 ROM 对应。读取即时存档会保留现有的游戏内存档文件。其他模拟器之间迁移游戏内进度时可以使用 `.sav`。
+
+内核基于 [44VBA 源码归档](https://github.com/44670/44vba/archive/909eec5829d458019b2edef9ab13409a43590ca5.tar.gz)，以 GPL-3.0 发布。用 Emscripten 4.0.23 激活环境后运行以下命令，构建脚本会应用 [WASM 入口改动](tools/delta-gba-core.patch) 并重新内嵌产物。
+
+```sh
+python3 tools/build_delta_gba_core.py /path/to/44vba-909eec5
+python3 tools/package_scripts.py Delta-GBA
 ```

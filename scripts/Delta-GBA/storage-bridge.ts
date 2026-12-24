@@ -1,10 +1,15 @@
 import { Path } from "scripting"
+import { open } from "node:fs/promises"
 
 export interface RomEntry {
   fileName: string
   displayName: string
   size: number
   modifiedAt: number
+  gameId: string
+  battery: { modifiedAt: number; size: number } | null
+  stateCount: number
+  preview?: string
 }
 
 export interface EmulatorPrefs {
@@ -27,6 +32,9 @@ const CHEATS_PREFIX = "delta_gba_cheats_v1_"
 const MAX_ROM_BYTES = 32 * 1024 * 1024
 const CHUNK_BYTES = 1024 * 1024 // 1 MB per IPC chunk
 export const BATTERY_BYTES = 0x20000 + 0x2000
+const STATE_FORMAT = "vba1"
+const STATE_FILE = new RegExp(`^(\\d{13})-${STATE_FORMAT}-([0-9a-f]{64})\\.state$`)
+const STATE_MAX_BYTES = 2 * 1024 * 1024
 
 let cachedRomName: string | null = null
 let cachedRomData: Data | null = null
@@ -41,6 +49,10 @@ function getRomsDir(): string {
 
 function getSavesDir(): string {
   return Path.join(getRootDir(), "saves")
+}
+
+function getStatesDir(fileName: string): string {
+  return Path.join(getRootDir(), "states", sanitizeFileName(fileName))
 }
 
 export async function ensureDirectories(): Promise<void> {
@@ -68,6 +80,22 @@ export function sanitizeGameId(raw: string): string {
 
 function stripGbaExtension(fileName: string): string {
   return fileName.replace(/\.gba$/i, "")
+}
+
+// The six header bytes are the original battery save key, including maker code.
+export function readRomGameId(header: Uint8Array, fileName: string): string {
+  const id = String.fromCharCode(...header.subarray(0xac, 0xb2))
+  return !id || header[0xac] === 0 || id.startsWith("0000") ? fileName.replace(/\.gba$/i, "") : id
+}
+
+async function readRomHeader(path: string): Promise<Uint8Array> {
+  const handle = await open(path, "r")
+  try {
+    const { bytesRead, buffer } = await handle.read(new Uint8Array(0xc0), 0, 0xc0, 0)
+    return buffer.subarray(0, bytesRead)
+  } finally {
+    await handle.close()
+  }
 }
 
 export function loadPrefs(): EmulatorPrefs {
@@ -132,11 +160,18 @@ export async function listRoms(): Promise<RomEntry[]> {
     try {
       if (!(await FileManager.isFile(fullPath))) continue
       const st = await FileManager.stat(fullPath)
+      const gameId = readRomGameId(await readRomHeader(fullPath), name)
+      const battery = await getBatteryInfo(gameId)
+      const states = await listStateFiles(name)
       entries.push({
         fileName: name,
         displayName: stripGbaExtension(name),
         size: st.size,
         modifiedAt: st.modificationDate || 0,
+        gameId,
+        battery,
+        stateCount: states.length,
+        preview: states[0] ? await readStatePreview(name, states[0]) : undefined,
       })
     } catch {
       // Skip unreadable entries.
@@ -150,7 +185,7 @@ export async function listRoms(): Promise<RomEntry[]> {
 export async function importRomFromPicker(): Promise<{
   cancelled?: boolean
   error?: string
-  rom?: RomEntry
+  imported?: boolean
 }> {
   await ensureDirectories()
   try {
@@ -167,8 +202,8 @@ export async function importRomFromPicker(): Promise<{
       return { error: "请选择 .gba 格式的游戏 ROM 文件。" }
     }
     const st = await FileManager.stat(srcPath)
-    if (st.size <= 0 || st.size > MAX_ROM_BYTES) {
-      return { error: "ROM 文件大小异常（需在 1B 到 32MB 之间）。" }
+    if (st.size < 0xc0 || st.size > MAX_ROM_BYTES || (await readRomHeader(srcPath))[0xb2] !== 0x96) {
+      return { error: "请选择有效的 GBA ROM 文件，最大支持 32 MB。" }
     }
 
     const dstPath = Path.join(getRomsDir(), safeName)
@@ -180,15 +215,7 @@ export async function importRomFromPicker(): Promise<{
       await FileManager.copyFile(srcPath, dstPath)
     }
 
-    const dstStat = await FileManager.stat(dstPath)
-    return {
-      rom: {
-        fileName: safeName,
-        displayName: stripGbaExtension(safeName),
-        size: dstStat.size,
-        modifiedAt: dstStat.modificationDate || Date.now(),
-      },
-    }
+    return { imported: true }
   } catch (err) {
     return { error: `导入失败：${String(err)}` }
   } finally {
@@ -224,6 +251,8 @@ export async function getRomMeta(fileName: string): Promise<{
   fileName?: string
   size?: number
   chunkSize?: number
+  gameId?: string
+  romDigest?: string
 }> {
   await ensureDirectories()
   const safeName = sanitizeFileName(fileName)
@@ -232,9 +261,11 @@ export async function getRomMeta(fileName: string): Promise<{
     return { ok: false, error: "未找到该 ROM 文件。" }
   }
   const data = await FileManager.readAsData(target)
-  if (!data || data.size === 0 || data.size > MAX_ROM_BYTES) {
-    return { ok: false, error: "ROM 文件无法读取或超过 32MB 限制。" }
+  const header = data?.slice(0, 0xc0).toUint8Array()
+  if (!data || !header || header.length < 0xc0 || header[0xb2] !== 0x96 || data.size > MAX_ROM_BYTES) {
+    return { ok: false, error: "ROM 文件无效或超过 32 MB。" }
   }
+  const romDigest = Crypto.sha256(data).toHexString()
   cachedRomName = safeName
   cachedRomData = data
   return {
@@ -242,6 +273,8 @@ export async function getRomMeta(fileName: string): Promise<{
     fileName: safeName,
     size: data.size,
     chunkSize: CHUNK_BYTES,
+    gameId: readRomGameId(header, safeName),
+    romDigest,
   }
 }
 
@@ -270,6 +303,73 @@ export function releaseRomCache(): void {
 
 function getSavePath(gameId: string): string {
   return Path.join(getSavesDir(), `${sanitizeGameId(gameId)}.sav`)
+}
+
+export async function getBatteryInfo(gameId: string): Promise<RomEntry["battery"]> {
+  const path = getSavePath(gameId)
+  if (!(await FileManager.isFile(path))) return null
+  const { size, modificationDate } = await FileManager.stat(path)
+  return size > 0 ? { size, modifiedAt: modificationDate } : null
+}
+
+async function listStateFiles(fileName: string): Promise<string[]> {
+  const dir = getStatesDir(fileName)
+  if (!(await FileManager.exists(dir))) return []
+  return (await FileManager.readDirectory(dir))
+    .map((entry) => Path.basename(entry))
+    .filter((entry) => STATE_FILE.test(entry))
+    .sort((a, b) => b.localeCompare(a))
+}
+
+async function readStatePreview(fileName: string, id: string): Promise<string | undefined> {
+  const path = Path.join(getStatesDir(fileName), id + ".jpg")
+  if (!(await FileManager.isFile(path))) return
+  const thumbnail = await FileManager.readAsData(path).catch(() => null)
+  return thumbnail?.toBase64String()
+}
+
+export async function listSaveStates(fileName: string) {
+  const files = await listStateFiles(fileName)
+  return await Promise.all(files.map(async (id) => ({
+    id,
+    savedAt: Number(STATE_FILE.exec(id)![1]),
+    preview: await readStatePreview(fileName, id),
+  })))
+}
+
+export async function writeSaveState(fileName: string, romDigest: string, base64: string, preview: string) {
+  if (!/^[0-9a-f]{64}$/.test(romDigest)) throw new Error("无法识别当前游戏。")
+  const data = Data.fromBase64String(base64)
+  if (!data || data.size === 0 || data.size > STATE_MAX_BYTES) throw new Error("即时存档数据无效。")
+  const dir = getStatesDir(fileName)
+  await FileManager.createDirectory(dir, true)
+  const id = `${Date.now()}-${STATE_FORMAT}-${romDigest}.state`
+  await FileManager.writeAsData(Path.join(dir, id), data)
+  if (preview) {
+    const thumbnail = Data.fromBase64String(preview)
+    if (thumbnail) {
+      await FileManager.writeAsData(Path.join(dir, id + ".jpg"), thumbnail).catch(() => {})
+    }
+  }
+  return id
+}
+
+export async function readSaveState(fileName: string, id: string, romDigest: string) {
+  if (!romDigest || STATE_FILE.exec(id)?.[2] !== romDigest) {
+    throw new Error("此即时存档与当前 ROM 不匹配。")
+  }
+  const path = Path.join(getStatesDir(fileName), id)
+  if (!(await FileManager.isFile(path))) throw new Error("未找到该即时存档。")
+  const data = await FileManager.readAsData(path)
+  if (!data || data.size === 0 || data.size > STATE_MAX_BYTES) throw new Error("即时存档数据无效。")
+  return data.toBase64String()
+}
+
+export async function removeSaveState(fileName: string, id: string) {
+  if (!STATE_FILE.test(id)) throw new Error("无效的即时存档。")
+  const path = Path.join(getStatesDir(fileName), id)
+  if (await FileManager.isFile(path)) await FileManager.remove(path)
+  if (await FileManager.isFile(path + ".jpg")) await FileManager.remove(path + ".jpg")
 }
 
 export async function loadSaveBase64(gameId: string): Promise<{ exists: boolean; base64?: string }> {
@@ -353,7 +453,14 @@ export async function importSave(
     if (!data || data.size === 0 || data.size > BATTERY_BYTES) {
       return { ok: false, error: "无法读取该电池存档。" }
     }
-    await FileManager.writeAsData(getSavePath(gameId), data)
+    const destination = getSavePath(gameId)
+    if (await FileManager.isFile(destination) && !(await Dialog.confirm({
+      title: "替换现有的游戏内存档？",
+      message: "导入的 .sav 会成为游戏下次启动时读取的进度。",
+      confirmLabel: "替换",
+      cancelLabel: "取消",
+    }))) return { ok: false, cancelled: true }
+    await FileManager.writeAsData(destination, data)
     return { ok: true, base64: data.toBase64String() }
   } catch (err) {
     return { ok: false, error: String(err) }
