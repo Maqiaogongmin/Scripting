@@ -5,6 +5,7 @@
     { "slug": "clear-sudoku-9", "path": "scripts/Clear-Sudoku-9", "tags": ["game", "puzzle"] },
     { "slug": "nba-glass", "path": "scripts/NBA-Glass", "tags": ["sports"] },
     { "slug": "douban-media", "path": "scripts/Douban-Media", "tags": ["media"] },
-    { "slug": "delta-gba", "path": "scripts/Delta-GBA", "tags": ["game", "emulator"] }
+    { "slug": "delta-gba", "path": "scripts/Delta-GBA", "tags": ["game", "emulator"] },
+    { "slug": "qingdeng-kaotu", "path": "scripts/Qingdeng-Kaotu", "tags": ["game", "card", "roguelike"] }
   ]
 }
