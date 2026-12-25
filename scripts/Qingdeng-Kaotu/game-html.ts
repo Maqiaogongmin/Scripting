@@ -1,4 +1,4 @@
-// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.6.1
+// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.6.2
 
 export function buildGameHtml(params: {
   assets: Record<string, string>
@@ -1031,7 +1031,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   <section id="screen-title" class="screen active">
     <button id="btn-sound-t" class="icon-btn title-sound-btn" aria-label="声音开关">🔊</button>
     <div class="title-header">
-      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.6.1</div>
+      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.6.2</div>
       <h1 class="title-main">青灯考途</h1>
       <div class="title-sub">第一章 · 暮雨兰若（三幕 24 遭遇 · 含隐藏地宫）</div>
     </div>
@@ -1348,7 +1348,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (store.meta.rememberedChoices && (store.meta.rememberedChoices.fox_mercy_direct || store.meta.rememberedChoices.fox_tempt_trade)) {
       if (ASSETS.char_fox) unlocked.add("char_fox");
     }
-    const totalArt = Object.keys(ASSETS).filter(k => !k.startsWith("vo_") && !k.startsWith("bgm_")).length;
+    const totalArt = Object.keys(ASSETS).filter(k => !k.startsWith("vo_") && !k.startsWith("bgm_") && !k.startsWith("sfx_")).length;
     return { count: unlocked.size, total: totalArt };
   }
 
@@ -1531,6 +1531,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         }).catch(() => {});
       }
       startRainAmbience();
+      preloadAllSfx();
       return audioCtx;
     } catch (e) {
       return null;
@@ -1620,10 +1621,77 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     osc.start(t0); osc.stop(t0 + dur + 0.02);
   }
 
+  const SFX_KEY_MAP = {
+    card: "sfx_card_action",
+    card_attack: "sfx_card_attack",
+    card_spell: "sfx_card_spell",
+    card_action: "sfx_card_action",
+    equip: "sfx_equip",
+    hit: "sfx_hit",
+    pierce: "sfx_pierce",
+    shield: "sfx_shield",
+    counter: "sfx_counter",
+    break: "sfx_break",
+    player_hit: "sfx_player_hit",
+    curse: "sfx_curse",
+    gong: "sfx_gong",
+    boss_transform: "sfx_boss_transform",
+    levelup: "sfx_levelup",
+    ui_click: "sfx_ui_click"
+  };
+  const sfxBufferCache = {};
+  const sfxDecoding = {};
+  let sfxPreloadStarted = false;
+
+  function loadSfxBuffer(assetKey) {
+    if (!audioCtx || !assetKey || !ASSETS || !ASSETS[assetKey]) return Promise.resolve(null);
+    if (sfxBufferCache[assetKey]) return Promise.resolve(sfxBufferCache[assetKey]);
+    if (sfxDecoding[assetKey]) return sfxDecoding[assetKey];
+    const p = (async () => {
+      try {
+        const ab = dataUriToArrayBuffer(ASSETS[assetKey]);
+        const buf = await audioCtx.decodeAudioData(ab);
+        sfxBufferCache[assetKey] = buf;
+        return buf;
+      } catch (e) {
+        return null;
+      } finally {
+        delete sfxDecoding[assetKey];
+      }
+    })();
+    sfxDecoding[assetKey] = p;
+    return p;
+  }
+
+  function preloadAllSfx() {
+    if (sfxPreloadStarted || !audioCtx || !ASSETS) return;
+    sfxPreloadStarted = true;
+    const keys = Object.keys(ASSETS).filter(k => k.startsWith("sfx_"));
+    keys.forEach(k => { loadSfxBuffer(k); });
+  }
+
   function playSfx(kind) {
     if (!store.soundOn) return;
     const ctx = ensureAudio();
     if (!ctx) return;
+    const assetKey = SFX_KEY_MAP[kind];
+    if (assetKey && ASSETS && ASSETS[assetKey]) {
+      const buf = sfxBufferCache[assetKey];
+      if (buf && masterGain) {
+        try {
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          const g = ctx.createGain();
+          g.gain.value = (kind === "ui_click" || kind === "card_action" || kind === "card") ? 0.72 : 0.96;
+          src.connect(g);
+          g.connect(masterGain);
+          src.start(0);
+          return;
+        } catch (e) {}
+      } else {
+        loadSfxBuffer(assetKey);
+      }
+    }
     try {
       if (kind === "card") {
         playNoiseBurst(0.08, 1100, 2600, 1.4, 0.2, "bandpass");
@@ -4100,7 +4168,10 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     combat.hand.splice(handIdx, 1);
     combat.cardsPlayedThisTurn++;
     combat.freshDrawUids = {};
-    playSfx("card");
+    if (def.type === "attack") playSfx("card_attack");
+    else if (def.type === "special") playSfx("card_spell");
+    else if (def.type === "curse") playSfx("curse");
+    else if (def.type !== "equip") playSfx("card_action");
 
     const targetEl = def.type === "equip"
       ? document.getElementById("mid-strip")
@@ -5445,7 +5516,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         if (t > maxUnlocked) { showToast("通关上一劫数即可解锁"); return; }
         store.meta.selectedTier = t;
         persistState();
-        playSfx("card");
+        playSfx("ui_click");
         renderTitle();
       };
     });
@@ -5484,17 +5555,17 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   }
 
   // --- Wire Events ---
-  document.getElementById("btn-continue").onclick = () => enterExplore();
-  document.getElementById("btn-new-run").onclick = () => startNewRun();
-  document.getElementById("btn-talents").onclick = () => openTalentsModal();
-  document.getElementById("btn-codex").onclick = () => openCodexModal("enemies");
-  document.getElementById("btn-deck-e").onclick = () => openDeckModal();
-  document.getElementById("btn-deck-c").onclick = () => openDeckModal();
-  document.getElementById("btn-pre-equip").onclick = () => openPreEquipModal();
-  document.getElementById("btn-pouch-e").onclick = () => openPouchModal();
-  document.getElementById("btn-home-e").onclick = () => { persistState(); renderTitle(); };
-  document.getElementById("btn-draw-pile").onclick = () => openPileModal("draw");
-  document.getElementById("btn-discard-pile").onclick = () => openPileModal("discard");
+  document.getElementById("btn-continue").onclick = () => { playSfx("ui_click"); enterExplore(); };
+  document.getElementById("btn-new-run").onclick = () => { playSfx("ui_click"); startNewRun(); };
+  document.getElementById("btn-talents").onclick = () => { playSfx("ui_click"); openTalentsModal(); };
+  document.getElementById("btn-codex").onclick = () => { playSfx("ui_click"); openCodexModal("enemies"); };
+  document.getElementById("btn-deck-e").onclick = () => { playSfx("ui_click"); openDeckModal(); };
+  document.getElementById("btn-deck-c").onclick = () => { playSfx("ui_click"); openDeckModal(); };
+  document.getElementById("btn-pre-equip").onclick = () => { playSfx("ui_click"); openPreEquipModal(); };
+  document.getElementById("btn-pouch-e").onclick = () => { playSfx("ui_click"); openPouchModal(); };
+  document.getElementById("btn-home-e").onclick = () => { playSfx("ui_click"); persistState(); renderTitle(); };
+  document.getElementById("btn-draw-pile").onclick = () => { playSfx("ui_click"); openPileModal("draw"); };
+  document.getElementById("btn-discard-pile").onclick = () => { playSfx("ui_click"); openPileModal("discard"); };
   document.getElementById("btn-battle-skill").onclick = () => useBattleSkill();
   bindLongPress(document.getElementById("btn-battle-skill"), () => openInfoInspect({
     icon: "🏮", title: "战斗主动技 · 挑灯",
@@ -5518,7 +5589,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     badges: ["上限 " + POUCH_MAX + " 格", "战斗中 0 耗施展"],
     body: GLOSSARY["符囊"]
   }));
-  document.getElementById("btn-end-turn").onclick = () => endPlayerTurn();
+  document.getElementById("btn-end-turn").onclick = () => { playSfx("ui_click"); endPlayerTurn(); };
   document.getElementById("btn-skill").onclick = () => {
     const r = store.run;
     if (!r || r.skillCd > 0) return;
