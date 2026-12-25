@@ -1,4 +1,4 @@
-// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.3.0
+// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.3.1
 
 export function buildGameHtml(params: {
   assets: Record<string, string>
@@ -35,12 +35,21 @@ export function buildGameHtml(params: {
   --safe-top: env(safe-area-inset-top, 12px);
   --safe-bottom: env(safe-area-inset-bottom, 14px);
 }
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+* {
+  box-sizing: border-box; -webkit-tap-highlight-color: transparent;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
 html, body {
   margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
   background: var(--ink-bg); color: var(--paper);
   font-family: "PingFang SC", "Songti SC", "Hiragino Sans GB", -apple-system, serif;
-  overscroll-behavior: none;
+  overscroll-behavior: none; touch-action: manipulation; -webkit-touch-callout: none;
+}
+img { -webkit-user-drag: none; -webkit-touch-callout: none; }
+button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .battle-skill-btn, .end-turn-btn,
+.choice-btn, .tier-pill, .blessing-chip, .status-chip, .equip-pill, .equip-empty,
+.counter-pill, .ap-badge, .armor-badge, .pile-pill, .enemy-intent, .enc-card, .card-item, .stat-pill {
+  touch-action: manipulation; -webkit-touch-callout: none;
 }
 #app {
   position: relative; width: 100%; height: 100%; overflow: hidden;
@@ -464,9 +473,14 @@ html, body {
   background: rgba(224,190,124,0.22); border: 1.5px solid var(--gold); color: #ffe7b3;
 }
 .pile-pill {
-  font-size: 10.5px; color: #c4d0d4; padding: 3px 6px; border-radius: 8px;
-  background: rgba(16,25,30,0.82); border: 1px solid rgba(255,255,255,0.14);
+  appearance: none; font-family: inherit;
+  font-size: 10.5px; font-weight: 600; color: #dce5e8; padding: 4px 7px; border-radius: 8px;
+  background: rgba(18,29,36,0.9); border: 1px solid rgba(224,190,124,0.34);
+  cursor: pointer; white-space: nowrap;
 }
+.pile-pill:active { transform: scale(0.95); }
+.ap-badge, .armor-badge, .equip-pill, .equip-empty, .counter-pill, .enemy-intent,
+.status-chip, .stat-pill.ren, .stat-pill.zhi, .enemy-card-wrap { cursor: pointer; }
 .combat-actions { display: flex; align-items: center; gap: 6px; }
 .battle-skill-btn {
   padding: 7px 9px; border-radius: 10px; font-size: 11.5px; font-weight: 700;
@@ -752,6 +766,95 @@ html, body {
   border: 1px solid rgba(224,190,124,0.26);
 }
 .talent-row.active { border-color: #79e5b9; background: rgba(24,52,46,0.88); }
+
+/* Upgrade Badge & Compare Modal */
+.card-up-ribbon {
+  position: absolute; bottom: 0; left: 0; padding: 1px 6px; font-size: 9px; font-weight: 700;
+  border-top-right-radius: 6px; background: rgba(184,136,68,0.94); color: #fff8e6;
+}
+.upgrade-compare {
+  display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center;
+}
+.upgrade-col { display: flex; flex-direction: column; gap: 5px; align-items: center; }
+.upgrade-col .card-item { width: 100%; min-width: 0; pointer-events: none; }
+.upgrade-label {
+  font-size: 11px; font-weight: 700; color: #b7c6cb; letter-spacing: 0.5px;
+}
+.upgrade-label.next { color: #f6d379; }
+.upgrade-arrow {
+  font-size: 20px; font-weight: 800; color: var(--gold);
+  text-shadow: 0 0 12px rgba(224,190,124,0.55);
+}
+.upgrade-diff {
+  background: rgba(16,28,34,0.88); border: 1px solid rgba(224,190,124,0.35);
+  border-radius: 10px; padding: 8px 10px; font-size: 11.5px; line-height: 1.5; color: #e8e0cf;
+}
+
+/* Pile Viewer Tabs */
+.pile-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.pile-tab {
+  appearance: none; font-family: inherit;
+  border: 1px solid rgba(255,255,255,0.16); background: rgba(18,28,34,0.9);
+  color: #b5c4c9; border-radius: 9px; padding: 7px 6px; font-size: 11.5px; font-weight: 600;
+  cursor: pointer; text-align: center;
+}
+.pile-tab.active {
+  border-color: #f0cf7b; background: rgba(184,136,68,0.28); color: #fff4d6; font-weight: 700;
+}
+
+/* Unified Inspector Overlay */
+.inspect-backdrop {
+  position: fixed; inset: 0; z-index: 95; background: rgba(4, 7, 10, 0.78);
+  backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center;
+  padding: calc(var(--safe-top) + 14px) 16px calc(var(--safe-bottom) + 14px);
+}
+.inspect-backdrop.open { display: flex; animation: cutFadeIn 0.16s ease; }
+.inspect-box {
+  width: 100%; max-width: 360px; max-height: 82vh; overflow-y: auto;
+  background: #111b21; border: 1.5px solid rgba(224,190,124,0.62); border-radius: 18px;
+  padding: 14px; box-shadow: 0 20px 50px rgba(0,0,0,0.82);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.inspect-head { display: flex; gap: 12px; align-items: center; }
+.inspect-art {
+  width: 78px; height: 96px; border-radius: 11px; object-fit: cover; flex-shrink: 0;
+  border: 1.5px solid rgba(224,190,124,0.55); background: #0c1317;
+}
+.inspect-art.square { width: 78px; height: 78px; }
+.inspect-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.inspect-title { font-size: 16px; font-weight: 700; color: var(--gold); margin: 0; line-height: 1.25; }
+.inspect-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.inspect-badge {
+  font-size: 10px; padding: 2px 7px; border-radius: 999px; font-weight: 700;
+  background: rgba(24,38,46,0.92); border: 1px solid rgba(224,190,124,0.38); color: #efe6d5;
+}
+.inspect-desc {
+  background: rgba(9,14,18,0.82); border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 11px; padding: 10px 11px; font-size: 12.5px; line-height: 1.55; color: #efe6d5;
+}
+.inspect-section-title {
+  font-size: 11px; font-weight: 700; color: var(--gold-soft); letter-spacing: 1px; margin: 2px 0 -4px;
+}
+.star-track { display: flex; flex-direction: column; gap: 5px; }
+.star-row {
+  display: flex; align-items: flex-start; gap: 7px; padding: 6px 8px; border-radius: 9px;
+  background: rgba(18,28,34,0.75); border: 1px solid rgba(255,255,255,0.08);
+  font-size: 11px; line-height: 1.4; color: #b9c7cb;
+}
+.star-row.current {
+  border-color: rgba(240,207,123,0.65); background: rgba(184,136,68,0.18); color: #fff4d6;
+}
+.star-tag {
+  font-weight: 800; color: #f6d379; white-space: nowrap; min-width: 44px;
+}
+.kw-list { display: flex; flex-direction: column; gap: 5px; }
+.kw-item {
+  padding: 6px 9px; border-radius: 9px;
+  background: rgba(15,24,30,0.9); border: 1px solid rgba(90,182,147,0.28);
+  font-size: 11px; line-height: 1.42; color: #cdd8dc;
+}
+.kw-name { color: #8ef0c9; font-weight: 700; margin-right: 4px; }
+.inspect-foot { font-size: 10.5px; color: #7f9198; text-align: center; }
 </style>
 </head>
 <body>
@@ -766,7 +869,7 @@ html, body {
   <!-- Title Screen -->
   <section id="screen-title" class="screen active">
     <div class="title-header">
-      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.3</div>
+      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.3.1</div>
       <h1 class="title-main">青灯考途</h1>
       <div class="title-sub">第一章 · 暮雨兰若（三幕 22 遭遇）</div>
     </div>
@@ -921,7 +1024,8 @@ html, body {
           <div class="player-metrics">
             <span id="combat-ap" class="ap-badge">🏮 2/2</span>
             <span id="combat-armor" class="armor-badge">🛡️ 0</span>
-            <span id="combat-piles" class="pile-pill">抽0 · 弃0</span>
+            <button id="btn-draw-pile" class="pile-pill" type="button">抽 0</button>
+            <button id="btn-discard-pile" class="pile-pill" type="button">弃 0</button>
           </div>
           <div class="combat-actions">
             <button id="btn-battle-skill" class="battle-skill-btn ready">🏮 挑灯</button>
@@ -946,11 +1050,20 @@ html, body {
     <div id="modal-box" class="modal-box"></div>
   </div>
 
+  <!-- Unified Inspector Overlay -->
+  <div id="inspect-backdrop" class="inspect-backdrop">
+    <div id="inspect-box" class="inspect-box"></div>
+  </div>
+
   <div id="toast"></div>
 </div>
 
 <script>
 (function() {
+  document.addEventListener("contextmenu", e => { e.preventDefault(); });
+  document.addEventListener("selectstart", e => { e.preventDefault(); });
+  document.addEventListener("dragstart", e => { e.preventDefault(); });
+
   const ASSETS = ${assetsJson};
   const DATA = ${dataJson};
   const INITIAL_SAVE = ${initialSaveJson};
@@ -1383,6 +1496,234 @@ html, body {
     document.getElementById("modal-backdrop").classList.remove("open");
   }
 
+  // --- Unified Glossary, Inspector & Long-Press Helpers ---
+  const GLOSSARY = {
+    "破绽": "敌方受到的非毒伤害提升 50%；敌方回合结束时衰减 1 层（持有「洞若观火」机缘时不衰减）。",
+    "墨毒": "敌方回合结束时受到等于当前层数的穿刺伤害（无视护甲），随后层数 -1。",
+    "穿刺": "无视敌方护甲直接扣除生命；对「纸身畏火」类敌人造成双倍伤害。",
+    "浩然气": "即我方护甲，可优先抵挡敌方攻击伤害。回合开始默认清空，装备「镇魂玉印」或持有「金钟余音」可保留至上限。",
+    "护甲": "优先抵挡非穿刺攻击伤害。我方护甲于回合开始默认清空（可由留存效果保留）。",
+    "耗尽": "打出后本场战斗移出牌堆（进入本战耗尽区，不再重洗），战斗结束后自动恢复。",
+    "反制": "预先埋伏于场上，敌方下回合施展对应意图时自动触发并消耗。",
+    "器物": "装备后持续留在器物槽内自动生效；槽位满时装备新器物会顶替最旧的一件。探索时可在「预装器物」设定开局自动穿戴。",
+    "破甲": "优先削减敌方护甲；击破「画皮客」护甲会立即令其陷入 2 层破绽。",
+    "诅咒": "负面干扰牌（如妄念、招魂纸钱），通常消耗 1 行动力打出即可本战焚毁移除。",
+    "妄念": "诅咒牌：回合结束时若仍留在手牌，失去 3 点生命；耗 1 行动力打出可焚毁。",
+    "招魂纸钱": "诅咒牌：留在手牌期间，每张令我方攻击伤害 -2；耗 1 行动力打出可焚毁。",
+    "行动力": "本回合出牌消耗的资源，每回合开始自动回复至上限。",
+    "挑灯": "儒生战斗主动技（冷却 2 回合），立即施加 2 层破绽并抽 1 张牌。",
+    "仁心": "善念与克制的积累。仁心 ≥ 4 自动觉醒机缘「残破莲灯」（行动力 +1、手牌上限 +1），并影响第一章结局走向。",
+    "执念": "果决与禁忌交易的积累。高执念导向「寒锋问鼎」结局，多源于邪神血龛与强硬抉择。"
+  };
+  const GLOSSARY_KEYS = Object.keys(GLOSSARY);
+
+  function extractKeywords(text, extraKeys) {
+    const found = [];
+    const add = k => { if (GLOSSARY[k] && found.indexOf(k) < 0) found.push(k); };
+    (extraKeys || []).forEach(add);
+    if (text) {
+      GLOSSARY_KEYS.forEach(k => { if (text.indexOf(k) >= 0) add(k); });
+    }
+    return found;
+  }
+
+  function renderKwHtml(keys) {
+    if (!keys || keys.length === 0) return "";
+    return (
+      '<div class="inspect-section-title">术语释义</div>' +
+      '<div class="kw-list">' +
+        keys.map(k => '<div class="kw-item"><span class="kw-name">【' + k + '】</span>' + GLOSSARY[k] + '</div>').join("") +
+      '</div>'
+    );
+  }
+
+  function openInspect(html) {
+    const bd = document.getElementById("inspect-backdrop");
+    const box = document.getElementById("inspect-box");
+    box.innerHTML = html + '<div class="inspect-foot">轻触空白处关闭</div>';
+    bd.classList.add("open");
+  }
+
+  function closeInspect() {
+    document.getElementById("inspect-backdrop").classList.remove("open");
+  }
+
+  document.getElementById("inspect-backdrop").addEventListener("click", e => {
+    if (e.target === e.currentTarget) closeInspect();
+  });
+
+  function bindLongPress(el, onLongPress) {
+    if (!el) return;
+    let timer = null, sx = 0, sy = 0, fired = false;
+    const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
+    const start = (x, y) => {
+      cancel();
+      fired = false; sx = x; sy = y;
+      timer = setTimeout(() => {
+        timer = null;
+        fired = true;
+        el.dataset.lpSuppress = String(Date.now() + 450);
+        playSfx("card");
+        onLongPress();
+      }, 360);
+    };
+    const move = (x, y) => {
+      if (timer && Math.hypot(x - sx, y - sy) > 10) cancel();
+    };
+    el.addEventListener("touchstart", e => {
+      if (e.touches.length === 1) start(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    el.addEventListener("touchmove", e => {
+      if (e.touches.length === 1) move(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+    el.addEventListener("touchend", cancel, { passive: true });
+    el.addEventListener("touchcancel", cancel, { passive: true });
+    el.addEventListener("mousedown", e => {
+      if (e.button === 0) start(e.clientX, e.clientY);
+    });
+    el.addEventListener("mousemove", e => move(e.clientX, e.clientY));
+    el.addEventListener("mouseup", cancel);
+    el.addEventListener("mouseleave", cancel);
+    el.addEventListener("click", e => {
+      const until = Number(el.dataset.lpSuppress || 0);
+      if (fired || Date.now() < until) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        fired = false;
+      }
+    }, true);
+  }
+
+  function openCardInspect(inst, opts) {
+    const def = CARD_MAP[inst.id];
+    if (!def) return;
+    const star = inst.star || 1;
+    const idx = Math.max(0, Math.min(2, star - 1));
+    const cost = def.cost[idx];
+    const starsStr = def.maxStar > 1 ? "★".repeat(star) : (def.type === "curse" ? "厄运" : "符箓");
+    const live = !!(opts && opts.liveCombat && combat);
+    const curDesc = formatCardDesc(def, star, live);
+
+    const extraKws = [];
+    if (def.type === "equip") extraKws.push("器物");
+    if (def.type === "counter") extraKws.push("反制");
+    if (def.type === "curse") extraKws.push("诅咒");
+    if (def.removeOnPlay) extraKws.push("耗尽");
+    if (def.id === "wangnian") extraKws.push("妄念");
+    if (def.id === "zhaohun_zhiqian") extraKws.push("招魂纸钱");
+    const kws = extractKeywords(curDesc + " " + def.descTemplate, extraKws);
+
+    let starHtml = "";
+    if (def.maxStar > 1) {
+      starHtml =
+        '<div class="inspect-section-title">星级成长预览（香案可升级）</div>' +
+        '<div class="star-track">' +
+          [1, 2, 3].filter(s => s <= def.maxStar).map(s => {
+            const c = def.cost[s - 1];
+            const d = formatCardDesc(def, s, false);
+            return (
+              '<div class="star-row' + (s === star ? ' current' : '') + '">' +
+                '<span class="star-tag">' + "★".repeat(s) + (s === star ? " 当前" : "") + '</span>' +
+                '<span>[' + c + '行] ' + d + '</span>' +
+              '</div>'
+            );
+          }).join("") +
+        '</div>';
+    }
+
+    openInspect(
+      '<div class="inspect-head">' +
+        '<img class="inspect-art square" src="' + (ASSETS[def.art] || "") + '" alt="' + def.name + '" />' +
+        '<div class="inspect-meta">' +
+          '<h4 class="inspect-title">' + def.name + '</h4>' +
+          '<div class="inspect-badges">' +
+            '<span class="inspect-badge">' + (TYPE_LABELS[def.type] || "") + '</span>' +
+            '<span class="inspect-badge">🏮 ' + cost + ' 行动力</span>' +
+            '<span class="inspect-badge">' + starsStr + '</span>' +
+            (def.removeOnPlay ? '<span class="inspect-badge">耗尽</span>' : '') +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="inspect-desc">' + curDesc + '</div>' +
+      starHtml +
+      renderKwHtml(kws) +
+      '<button class="btn btn-ghost btn-sm" id="btn-close-inspect">关闭</button>'
+    );
+    document.getElementById("btn-close-inspect").onclick = closeInspect;
+  }
+
+  function openInfoInspect(cfg) {
+    const kws = extractKeywords((cfg.body || "") + " " + (cfg.rows || []).join(" "), cfg.keywords || []);
+    const artHtml = cfg.art && ASSETS[cfg.art]
+      ? '<img class="inspect-art' + (cfg.squareArt ? ' square' : '') + '" src="' + ASSETS[cfg.art] + '" alt="' + (cfg.title || "") + '" />'
+      : '';
+    const badgesHtml = (cfg.badges && cfg.badges.length)
+      ? '<div class="inspect-badges">' + cfg.badges.map(b => '<span class="inspect-badge">' + b + '</span>').join("") + '</div>'
+      : '';
+    const rowsHtml = (cfg.rows && cfg.rows.length)
+      ? '<div class="star-track">' + cfg.rows.map(r => '<div class="star-row">' + r + '</div>').join("") + '</div>'
+      : '';
+    openInspect(
+      '<div class="inspect-head">' +
+        artHtml +
+        '<div class="inspect-meta">' +
+          '<h4 class="inspect-title">' + (cfg.icon ? cfg.icon + ' ' : '') + cfg.title + '</h4>' +
+          badgesHtml +
+        '</div>' +
+      '</div>' +
+      (cfg.body ? '<div class="inspect-desc">' + cfg.body + '</div>' : '') +
+      (cfg.rowsTitle ? '<div class="inspect-section-title">' + cfg.rowsTitle + '</div>' : '') +
+      rowsHtml +
+      renderKwHtml(kws) +
+      '<button class="btn btn-ghost btn-sm" id="btn-close-inspect">关闭</button>'
+    );
+    document.getElementById("btn-close-inspect").onclick = closeInspect;
+  }
+
+  function openPileModal(initialTab) {
+    if (!combat) return;
+    let tab = initialTab || "draw";
+    const typeOrder = { equip: 0, attack: 1, action: 2, counter: 3, special: 4, curse: 5 };
+    const renderPile = () => {
+      const list = tab === "draw"
+        ? combat.drawPile.slice().sort((a, b) => (typeOrder[CARD_MAP[a.id].type] - typeOrder[CARD_MAP[b.id].type]) || a.id.localeCompare(b.id))
+        : (tab === "discard" ? combat.discardPile.slice().reverse() : combat.removedPile.slice());
+      const subText = tab === "draw"
+        ? "已按牌型排序（不泄露下一张抽牌顺序）；点击任意卡牌可查看详查。"
+        : (tab === "discard"
+          ? "弃牌堆中的卡牌将在抽牌堆耗尽时重新洗入；点击卡牌可查看详查。"
+          : "本场战斗已耗尽或临时生成的移除牌，战后恢复原牌库。");
+      openModal(
+        '<h3 class="modal-title">本战牌堆查看</h3>' +
+        '<div class="pile-tabs">' +
+          '<button class="pile-tab' + (tab === "draw" ? " active" : "") + '" data-pile-tab="draw">抽牌堆 (' + combat.drawPile.length + ')</button>' +
+          '<button class="pile-tab' + (tab === "discard" ? " active" : "") + '" data-pile-tab="discard">弃牌堆 (' + combat.discardPile.length + ')</button>' +
+          '<button class="pile-tab' + (tab === "removed" ? " active" : "") + '" data-pile-tab="removed">耗尽 (' + combat.removedPile.length + ')</button>' +
+        '</div>' +
+        '<p class="modal-sub">' + subText + '</p>' +
+        (list.length > 0
+          ? '<div class="deck-grid">' + list.map((inst, i) => renderCardHtml(inst, { liveCombat: true, dataAttr: 'data-pile-idx="' + i + '"' })).join("") + '</div>'
+          : '<div class="dialogue-text" style="text-align:center;color:#8ea0a6;">当前为空</div>') +
+        '<button class="btn btn-ghost" id="btn-close-pile">关闭</button>'
+      );
+      document.querySelectorAll("[data-pile-tab]").forEach(btn => {
+        btn.onclick = () => {
+          tab = btn.getAttribute("data-pile-tab");
+          playSfx("card");
+          renderPile();
+        };
+      });
+      document.querySelectorAll("[data-pile-idx]").forEach(el => {
+        el.onclick = () => {
+          const inst = list[Number(el.getAttribute("data-pile-idx"))];
+          if (inst) openCardInspect(inst, { liveCombat: true });
+        };
+      });
+      document.getElementById("btn-close-pile").onclick = closeModal;
+    };
+    renderPile();
+  }
+
   function shuffle(arr) {
     const a = arr.slice();
     for (let i = a.length - 1; i > 0; i--) {
@@ -1488,7 +1829,9 @@ html, body {
     const extraCls = opts && opts.extraCls ? " " + opts.extraCls : "";
     const styleAttr = opts && opts.styleAttr ? ' style="' + opts.styleAttr + '"' : "";
     const dataAttr = opts && opts.dataAttr ? opts.dataAttr : "";
-    const eqRibbon = opts && opts.preEquipped ? '<div class="card-eq-ribbon">已预装</div>' : "";
+    const eqRibbon = opts && opts.preEquipped
+      ? '<div class="card-eq-ribbon">已预装</div>'
+      : (opts && opts.upgradeRibbon ? '<div class="card-up-ribbon">' + opts.upgradeRibbon + '</div>' : "");
     return (
       '<div class="card-item type-' + def.type + unplayable + preEq + extraCls + '" ' + dataAttr + styleAttr + '>' +
         '<div class="card-art-box">' +
@@ -1617,10 +1960,31 @@ html, body {
       strip.querySelectorAll(".blessing-chip").forEach(el => {
         el.onclick = () => {
           const b = BLESSING_MAP[el.getAttribute("data-blessing")];
-          if (b) showToast("【" + b.name + "】" + b.desc);
+          if (b) {
+            openInfoInspect({
+              icon: "✦",
+              title: b.name,
+              art: b.art,
+              squareArt: true,
+              badges: [b.source === "demon" ? "禁忌机缘" : "机缘赐福"],
+              body: b.desc
+            });
+          }
         };
       });
     }
+    const renEl = document.getElementById("hud-ren-" + suffix);
+    const zhiEl = document.getElementById("hud-zhi-" + suffix);
+    if (renEl) renEl.onclick = () => openInfoInspect({
+      icon: "🌿", title: "仁心（当前 " + r.renxin + "）",
+      badges: [r.renxin >= 4 ? "已觉醒：残破莲灯" : "仁心 ≥ 4 解锁机缘"],
+      body: GLOSSARY["仁心"]
+    });
+    if (zhiEl) zhiEl.onclick = () => openInfoInspect({
+      icon: "🔥", title: "执念（当前 " + r.zhinian + "）",
+      badges: ["倾向属性"],
+      body: GLOSSARY["执念"]
+    });
   }
 
   function cleanPreEquipped() {
@@ -1834,7 +2198,7 @@ html, body {
     const renderPre = () => {
       openModal(
         '<h3 class="modal-title">🪶 书箧预装器物（' + r.preEquipped.length + ' / ' + r.equipSlots + '）</h3>' +
-        '<p class="modal-sub">点击器物牌切换预装状态。已预装器物将在每场战斗第 1 回合开局自动装备生效！</p>' +
+        '<p class="modal-sub">点击切换预装，长按查看详情与升星成长。已预装器物在每场战斗第 1 回合自动装备！</p>' +
         '<div class="deck-grid">' +
           equips.map(inst => renderCardHtml(inst, {
             preEquipped: r.preEquipped.indexOf(inst.uid) >= 0,
@@ -1844,6 +2208,8 @@ html, body {
         '<button class="btn btn-primary" id="btn-close-pre">确认整装</button>'
       );
       document.querySelectorAll("[data-pre-uid]").forEach(el => {
+        const lpInst = equips.find(c => c.uid === el.getAttribute("data-pre-uid"));
+        if (lpInst) bindLongPress(el, () => openCardInspect(lpInst, { liveCombat: false }));
         el.onclick = () => {
           const uid = el.getAttribute("data-pre-uid");
           const pos = r.preEquipped.indexOf(uid);
@@ -1875,29 +2241,76 @@ html, body {
       enterExplore();
       return;
     }
-    openModal(
-      '<h3 class="modal-title">破庙香案 · 温书精进</h3>' +
-      '<p class="modal-sub">择一张卡牌研读升星（1★→2★→3★）</p>' +
-      '<div class="deck-grid">' +
-        upgradable.map(inst => renderCardHtml(inst, { dataAttr: 'data-up-uid="' + inst.uid + '"' })).join("") +
-      '</div>' +
-      '<button class="btn btn-ghost" id="btn-cancel-node">暂不升级</button>'
-    );
-    document.querySelectorAll("[data-up-uid]").forEach(el => {
-      el.onclick = () => {
-        const uid = el.getAttribute("data-up-uid");
-        const target = r.deck.find(c => c.uid === uid);
-        if (target) {
-          target.star = (target.star || 1) + 1;
-          playSfx("shield");
-          showToast("「" + CARD_MAP[target.id].name + "」升至 " + target.star + "★");
-          persistState();
-        }
+    const renderList = () => {
+      openModal(
+        '<h3 class="modal-title">破庙香案 · 温书精进</h3>' +
+        '<p class="modal-sub">点击卡牌可预览升星前后变化（1★→2★→3★）</p>' +
+        '<div class="deck-grid">' +
+          upgradable.map(inst => {
+            const cur = inst.star || 1;
+            return renderCardHtml(inst, {
+              upgradeRibbon: cur + "★→" + (cur + 1) + "★",
+              dataAttr: 'data-up-uid="' + inst.uid + '"'
+            });
+          }).join("") +
+        '</div>' +
+        '<button class="btn btn-ghost" id="btn-cancel-node">暂不升级</button>'
+      );
+      document.querySelectorAll("[data-up-uid]").forEach(el => {
+        el.onclick = () => {
+          const uid = el.getAttribute("data-up-uid");
+          const target = r.deck.find(c => c.uid === uid);
+          if (target) renderConfirm(target);
+        };
+      });
+      document.getElementById("btn-cancel-node").onclick = () => { closeModal(); enterExplore(); };
+    };
+
+    const renderConfirm = (target) => {
+      const def = CARD_MAP[target.id];
+      const curStar = target.star || 1;
+      const nextStar = curStar + 1;
+      const curCost = def.cost[curStar - 1];
+      const nextCost = def.cost[nextStar - 1];
+      const curDesc = formatCardDesc(def, curStar, false);
+      const nextDesc = formatCardDesc(def, nextStar, false);
+      const kws = extractKeywords(nextDesc + " " + def.descTemplate, def.type === "equip" ? ["器物"] : (def.type === "counter" ? ["反制"] : []));
+
+      openModal(
+        '<h3 class="modal-title">升星预览 · ' + def.name + '</h3>' +
+        '<div class="upgrade-compare">' +
+          '<div class="upgrade-col">' +
+            '<div class="upgrade-label">当前 ' + "★".repeat(curStar) + '</div>' +
+            renderCardHtml({ id: target.id, star: curStar }) +
+          '</div>' +
+          '<div class="upgrade-arrow">→</div>' +
+          '<div class="upgrade-col">' +
+            '<div class="upgrade-label next">升星后 ' + "★".repeat(nextStar) + '</div>' +
+            renderCardHtml({ id: target.id, star: nextStar }) +
+          '</div>' +
+        '</div>' +
+        '<div class="upgrade-diff">' +
+          (curCost !== nextCost ? '<div>费用：<strong>' + curCost + ' → ' + nextCost + ' 行动力</strong></div>' : '<div>费用：' + nextCost + ' 行动力（不变）</div>') +
+          '<div>效果：<strong>' + nextDesc + '</strong></div>' +
+        '</div>' +
+        renderKwHtml(kws) +
+        '<div style="display:grid;grid-template-columns:1fr 1.3fr;gap:8px;">' +
+          '<button class="btn btn-ghost" id="btn-up-back">返回重选</button>' +
+          '<button class="btn btn-primary" id="btn-up-confirm">确认升至 ' + nextStar + '★</button>' +
+        '</div>'
+      );
+      document.getElementById("btn-up-back").onclick = () => { playSfx("card"); renderList(); };
+      document.getElementById("btn-up-confirm").onclick = () => {
+        target.star = nextStar;
+        playSfx("levelup");
+        showToast("「" + def.name + "」升至 " + target.star + "★");
+        persistState();
         closeModal();
         enterExplore();
       };
-    });
-    document.getElementById("btn-cancel-node").onclick = () => { closeModal(); enterExplore(); };
+    };
+
+    renderList();
   }
 
   function openShopNode() {
@@ -2145,6 +2558,8 @@ html, body {
       '<button class="btn btn-ghost" id="btn-cancel-swap">不作交换</button>'
     );
     document.querySelectorAll("[data-swap-uid]").forEach(el => {
+      const lpInst = r.deck.find(c => c.uid === el.getAttribute("data-swap-uid"));
+      if (lpInst) bindLongPress(el, () => openCardInspect(lpInst, { liveCombat: false }));
       el.onclick = () => {
         const uid = el.getAttribute("data-swap-uid");
         const idx = r.deck.findIndex(c => c.uid === uid);
@@ -2160,6 +2575,8 @@ html, body {
           '</div>'
         );
         document.querySelectorAll("[data-swap-pick]").forEach(pel => {
+          const lpCard = picks[Number(pel.getAttribute("data-swap-pick"))];
+          if (lpCard) bindLongPress(pel, () => openCardInspect({ id: lpCard.id, star: Math.min(keepStar, lpCard.maxStar) }, { liveCombat: false }));
           pel.onclick = () => {
             const chosen = picks[Number(pel.getAttribute("data-swap-pick"))];
             r.deck.splice(idx, 1, { uid: nextUid(), id: chosen.id, star: Math.min(keepStar, chosen.maxStar) });
@@ -2187,6 +2604,8 @@ html, body {
       '<button class="btn btn-ghost" id="btn-cancel-well">转身离开</button>'
     );
     document.querySelectorAll("[data-del-uid]").forEach(el => {
+      const lpInst = r.deck.find(c => c.uid === el.getAttribute("data-del-uid"));
+      if (lpInst) bindLongPress(el, () => openCardInspect(lpInst, { liveCombat: false }));
       el.onclick = () => {
         if (r.deck.length <= 5) { showToast("牌库至少保留 5 张牌"); return; }
         if (r.coins < fee) { showToast("盘缠不足"); return; }
@@ -2249,6 +2668,8 @@ html, body {
       '<button class="btn btn-ghost" id="btn-skip-pick">' + (allowCoinsFallback ? "不取书卷，换取 💰 14 盘缠" : "跳过") + '</button>'
     );
     document.querySelectorAll("[data-pick-idx]").forEach(el => {
+      const lpCard = picks[Number(el.getAttribute("data-pick-idx"))];
+      if (lpCard) bindLongPress(el, () => openCardInspect({ id: lpCard.id, star: 1 }, { liveCombat: false }));
       el.onclick = () => {
         const c = picks[Number(el.getAttribute("data-pick-idx"))];
         addCardToDeck(c.id, 1);
@@ -3141,8 +3562,10 @@ html, body {
     cards.forEach(cardEl => {
       const idx = Number(cardEl.getAttribute("data-hand-idx"));
       let startX = 0, startY = 0, startTime = 0;
-      let active = false, dragging = false, lastDx = 0, lastDy = 0;
+      let active = false, dragging = false, longPressed = false, lastDx = 0, lastDy = 0;
+      let lpTimer = null;
 
+      const cancelLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
       const clearHighlights = () => {
         if (enemyWrap) enemyWrap.classList.remove("target-glow");
         if (midStrip) midStrip.classList.remove("target-glow-equip");
@@ -3152,8 +3575,23 @@ html, body {
       const onStart = (cx, cy) => {
         if (!combat || combat.busy) return;
         ensureAudio();
-        active = true; dragging = false;
+        cancelLp();
+        active = true; dragging = false; longPressed = false;
         startX = cx; startY = cy; lastDx = 0; lastDy = 0; startTime = Date.now();
+        lpTimer = setTimeout(() => {
+          lpTimer = null;
+          if (!active || dragging || !combat) return;
+          longPressed = true;
+          active = false;
+          cardEl.classList.remove("dragging", "drag-ready");
+          cardEl.style.transform = "";
+          clearHighlights();
+          const inst = combat.hand[idx];
+          if (inst) {
+            playSfx("card");
+            openCardInspect(inst, { liveCombat: true });
+          }
+        }, 350);
       };
 
       const onMove = (cx, cy) => {
@@ -3162,6 +3600,7 @@ html, body {
         const dy = cy - startY;
         lastDx = dx; lastDy = dy;
         if (!dragging && Math.hypot(dx, dy) > 10) {
+          cancelLp();
           dragging = true;
           cardEl.classList.add("dragging");
         }
@@ -3192,6 +3631,8 @@ html, body {
       };
 
       const onEnd = () => {
+        cancelLp();
+        if (longPressed) { longPressed = false; active = false; return; }
         if (!active) return;
         active = false;
         const elapsed = Date.now() - startTime;
@@ -3231,7 +3672,8 @@ html, body {
       }, { passive: false });
       cardEl.addEventListener("touchend", () => onEnd());
       cardEl.addEventListener("touchcancel", () => {
-        active = false; dragging = false;
+        cancelLp();
+        active = false; dragging = false; longPressed = false;
         cardEl.classList.remove("dragging", "drag-ready");
         cardEl.style.transform = "";
         clearHighlights();
@@ -3277,11 +3719,35 @@ html, body {
     const statusRow = document.getElementById("enemy-status-row");
     let stHtml = "";
     if (pName) stHtml += '<span class="status-chip passive" id="btn-enemy-passive">✦ ' + pName + '</span>';
-    if (combat.enemyVuln > 0) stHtml += '<span class="status-chip vuln">🎯 破绽 ' + combat.enemyVuln + '</span>';
-    if (combat.enemyPoison > 0) stHtml += '<span class="status-chip poison">☠️ 墨毒 ' + combat.enemyPoison + '</span>';
+    if (combat.enemyVuln > 0) stHtml += '<span class="status-chip vuln" id="btn-enemy-vuln">🎯 破绽 ' + combat.enemyVuln + '</span>';
+    if (combat.enemyPoison > 0) stHtml += '<span class="status-chip poison" id="btn-enemy-poison">☠️ 墨毒 ' + combat.enemyPoison + '</span>';
     statusRow.innerHTML = stHtml;
+
     const pChip = document.getElementById("btn-enemy-passive");
-    if (pChip && pDesc) pChip.onclick = () => showToast("【" + pName + "】" + pDesc);
+    if (pChip && pDesc) {
+      pChip.onclick = () => openInfoInspect({
+        icon: "✦", title: "妖邪特性 · " + pName,
+        art: isP2 && e.artPhase2 ? e.artPhase2 : e.art,
+        badges: [isP2 && e.namePhase2 ? e.namePhase2 : e.name],
+        body: pDesc
+      });
+    }
+    const vChip = document.getElementById("btn-enemy-vuln");
+    if (vChip) {
+      vChip.onclick = () => openInfoInspect({
+        icon: "🎯", title: "破绽（当前 " + combat.enemyVuln + " 层）",
+        badges: ["非毒伤害 +50%", hasBlessing("pozhan_dongcha") ? "洞若观火：不衰减" : "回合末 -1 层"],
+        body: GLOSSARY["破绽"]
+      });
+    }
+    const poChip = document.getElementById("btn-enemy-poison");
+    if (poChip) {
+      poChip.onclick = () => openInfoInspect({
+        icon: "☠️", title: "墨毒（当前 " + combat.enemyPoison + " 层）",
+        badges: ["敌回合末 -" + combat.enemyPoison + " 穿刺", "结算后 -1 层"],
+        body: GLOSSARY["墨毒"], keywords: ["穿刺"]
+      });
+    }
     document.getElementById("enemy-passive-line").textContent = pDesc || "";
 
     const intent = getCurrentIntent();
@@ -3290,18 +3756,79 @@ html, body {
     const prefix = intent.type === "armor" ? "🛡️ " : (isCurse ? "🌀 " : (intent.type === "heal" ? "💚 " : "⚔️ "));
     intentEl.textContent = "下回合：" + prefix + intent.label;
     intentEl.className = "enemy-intent" + (intent.type === "armor" ? " def" : (isCurse ? " curse" : ""));
+    intentEl.onclick = () => {
+      let detail = "";
+      let kws = [];
+      if (intent.type === "attack") {
+        detail = "敌方下回合将发动攻击，造成 <strong>" + intent.value + " 点伤害</strong>。可预先叠高浩然气或埋伏「以礼相待」反制。";
+        kws = ["浩然气", "反制"];
+      } else if (intent.type === "multi_attack") {
+        detail = "敌方下回合将连续攻击 <strong>" + (intent.hits || 2) + " 次</strong>，每次 <strong>" + intent.value + " 点</strong>（总计 " + (intent.value * (intent.hits || 2)) + " 点）。反制仅抵挡首次命中。";
+        kws = ["浩然气", "反制"];
+      } else if (intent.type === "armor") {
+        detail = "敌方下回合将获得 <strong>" + intent.value + " 点护甲</strong>。可用穿刺伤害绕过，或埋伏「照妖古镜」破法。";
+        kws = ["护甲", "穿刺", "反制"];
+      } else if (intent.type === "curse" || intent.type === "curse_paper") {
+        const cname = intent.type === "curse_paper" ? "招魂纸钱" : "妄念";
+        detail = "敌方下回合将向你的牌堆塞入 <strong>" + intent.value + " 张「" + cname + "」</strong>。可埋伏「照妖古镜」将其反制！";
+        kws = [cname, "反制"];
+      } else if (intent.type === "heal") {
+        detail = "敌方下回合将回复 <strong>" + intent.value + " 点生命</strong>。可埋伏「照妖古镜」阻止回血并施加破绽。";
+        kws = ["反制", "破绽"];
+      }
+      openInfoInspect({
+        icon: prefix.trim(), title: "敌方意图 · " + intent.label,
+        badges: [isP2 && e.namePhase2 ? e.namePhase2 : e.name],
+        body: detail, keywords: kws
+      });
+    };
+
+    const eWrap = document.getElementById("enemy-card-wrap");
+    eWrap.onclick = () => {
+      const cycle = (isP2 && e.phase2Intents) ? e.phase2Intents : e.intents;
+      const curIdx = combat.intentIndex % cycle.length;
+      const rows = cycle.map((it, idx) =>
+        '<span class="star-tag">' + (idx === curIdx ? "▶ 本回" : "第" + (idx + 1) + "步") + '</span><span>' + it.label + '</span>'
+      );
+      openInfoInspect({
+        icon: e.isBoss ? "👹" : "👁️",
+        title: isP2 && e.namePhase2 ? e.namePhase2 : e.name,
+        art: isP2 && e.artPhase2 ? e.artPhase2 : e.art,
+        badges: [
+          "生命 " + combat.enemyHp + "/" + combat.enemyMaxHp,
+          combat.enemyArmor > 0 ? "护甲 " + combat.enemyArmor : "无护甲",
+          e.isBoss ? (isP2 ? "二阶段" : "一阶段") : (e.isElite ? "精英妖邪" : "妖邪")
+        ],
+        body: pName ? ("<strong>【" + pName + "】</strong>" + pDesc) : "无特殊被动特性。",
+        rowsTitle: "意图循环预告",
+        rows: rows
+      });
+    };
 
     const eqBox = document.getElementById("equip-slots");
     let eqHtml = "";
     for (let i = 0; i < store.run.equipSlots; i++) {
       if (combat.equips[i]) {
         const def = CARD_MAP[combat.equips[i].id];
-        eqHtml += '<span class="equip-pill">🪶 ' + def.name + (combat.equips[i].star > 1 ? "★".repeat(combat.equips[i].star) : "") + '</span>';
+        eqHtml += '<span class="equip-pill" data-eq-idx="' + i + '">🪶 ' + def.name + (combat.equips[i].star > 1 ? "★".repeat(combat.equips[i].star) : "") + '</span>';
       } else {
-        eqHtml += '<span class="equip-empty">空器物槽</span>';
+        eqHtml += '<span class="equip-empty" data-eq-empty="1">空器物槽</span>';
       }
     }
     eqBox.innerHTML = eqHtml;
+    eqBox.querySelectorAll("[data-eq-idx]").forEach(el => {
+      el.onclick = () => {
+        const eq = combat.equips[Number(el.getAttribute("data-eq-idx"))];
+        if (eq) openCardInspect(eq, { liveCombat: true });
+      };
+    });
+    eqBox.querySelectorAll("[data-eq-empty]").forEach(el => {
+      el.onclick = () => openInfoInspect({
+        icon: "🪶", title: "器物装备槽（" + combat.equips.length + " / " + store.run.equipSlots + "）",
+        badges: ["可扩容至 4 格"],
+        body: GLOSSARY["器物"]
+      });
+    });
 
     const cPill = document.getElementById("counter-pill");
     if (combat.activeCounter) {
@@ -3309,14 +3836,45 @@ html, body {
       cPill.textContent = combat.activeCounter.kind === "non_attack"
         ? "🪞 照妖 " + combat.activeCounter.val
         : "🛡️ 反制 " + combat.activeCounter.val;
+      cPill.onclick = () => {
+        const isMirror = combat.activeCounter.kind === "non_attack";
+        openInfoInspect({
+          icon: isMirror ? "🪞" : "🛡️",
+          title: isMirror ? "照妖古镜 · 已埋伏" : "以礼相待 · 已埋伏",
+          badges: ["反制就绪"],
+          body: isMirror
+            ? "敌方下回合施展<strong>非攻击意图</strong>（加甲、诅咒、回血）时自动触发：无效化该行动，施加 <strong>" + combat.activeCounter.val + " 层破绽</strong>并抽 1 张牌。"
+            : "敌方下回合发动<strong>攻击</strong>时自动触发：抵消首次攻击伤害，并立刻反击造成 <strong>" + combat.activeCounter.val + " 点伤害</strong>。",
+          keywords: isMirror ? ["反制", "破绽"] : ["反制"]
+        });
+      };
     } else {
       cPill.style.display = "none";
+      cPill.onclick = null;
     }
 
     const maxAp = store.run.maxAp + (hasBlessing("canpo_liandeng") ? 1 : 0) + (hasBlessing("xie_shen_qi") ? 1 : 0);
-    document.getElementById("combat-ap").textContent = "🏮 " + combat.ap + "/" + maxAp;
-    document.getElementById("combat-armor").textContent = "🛡️ " + combat.armor;
-    document.getElementById("combat-piles").textContent = "抽" + combat.drawPile.length + " · 弃" + combat.discardPile.length;
+    const apEl = document.getElementById("combat-ap");
+    apEl.textContent = "🏮 " + combat.ap + "/" + maxAp;
+    apEl.onclick = () => openInfoInspect({
+      icon: "🏮", title: "行动力（" + combat.ap + " / " + maxAp + "）",
+      badges: ["基础上限 " + store.run.maxAp],
+      body: GLOSSARY["行动力"] + (combat.enemy.passiveId === "bell_drain" && combat.equips.length === 0 ? "<br><br>⚠️ 当前受「摄魂铃音」影响：未装备器物时回合初行动力 -1。" : "")
+    });
+
+    const armEl = document.getElementById("combat-armor");
+    armEl.textContent = "🛡️ " + combat.armor;
+    armEl.onclick = () => {
+      const cap = getArmorRetentionCap();
+      openInfoInspect({
+        icon: "🛡️", title: "浩然气 / 护甲（当前 " + combat.armor + "）",
+        badges: [cap > 0 ? "下回合最多留存 " + cap + " 点" : "下回合初清空"],
+        body: GLOSSARY["浩然气"]
+      });
+    };
+
+    document.getElementById("btn-draw-pile").textContent = "抽 " + combat.drawPile.length;
+    document.getElementById("btn-discard-pile").textContent = "弃 " + combat.discardPile.length;
 
     const bsBtn = document.getElementById("btn-battle-skill");
     if (combat.battleSkillCd <= 0) {
@@ -3529,12 +4087,21 @@ html, body {
     cleanPreEquipped();
     openModal(
       '<h3 class="modal-title">当前牌库（共 ' + r.deck.length + ' 张）</h3>' +
-      '<p class="modal-sub">器物槽 ' + r.equipSlots + ' 格（已预装 ' + r.preEquipped.length + '） · 每回合抽 ' + r.drawCount + ' 张 · 行动力 ' + r.maxAp + '</p>' +
+      '<p class="modal-sub">器物槽 ' + r.equipSlots + ' 格（已预装 ' + r.preEquipped.length + '） · 抽 ' + r.drawCount + ' · 行动力 ' + r.maxAp + '（点卡牌可查详情）</p>' +
       '<div class="deck-grid">' +
-        r.deck.map(inst => renderCardHtml(inst, { preEquipped: r.preEquipped.indexOf(inst.uid) >= 0 })).join("") +
+        r.deck.map((inst, i) => renderCardHtml(inst, {
+          preEquipped: r.preEquipped.indexOf(inst.uid) >= 0,
+          dataAttr: 'data-deck-idx="' + i + '"'
+        })).join("") +
       '</div>' +
       '<button class="btn btn-ghost" id="btn-close-deck">关闭</button>'
     );
+    document.querySelectorAll("[data-deck-idx]").forEach(el => {
+      el.onclick = () => {
+        const inst = r.deck[Number(el.getAttribute("data-deck-idx"))];
+        if (inst) openCardInspect(inst, { liveCombat: false });
+      };
+    });
     document.getElementById("btn-close-deck").onclick = closeModal;
   }
 
@@ -3630,7 +4197,26 @@ html, body {
   document.getElementById("btn-deck-c").onclick = () => openDeckModal();
   document.getElementById("btn-pre-equip").onclick = () => openPreEquipModal();
   document.getElementById("btn-home-e").onclick = () => { persistState(); renderTitle(); };
+  document.getElementById("btn-draw-pile").onclick = () => openPileModal("draw");
+  document.getElementById("btn-discard-pile").onclick = () => openPileModal("discard");
   document.getElementById("btn-battle-skill").onclick = () => useBattleSkill();
+  bindLongPress(document.getElementById("btn-battle-skill"), () => openInfoInspect({
+    icon: "🏮", title: "战斗主动技 · 挑灯",
+    badges: [combat && combat.battleSkillCd > 0 ? "冷却剩余 " + combat.battleSkillCd + " 回合" : "已就绪", "冷却 2 回合"],
+    body: GLOSSARY["挑灯"],
+    keywords: ["破绽"]
+  }));
+  bindLongPress(document.getElementById("btn-skill"), () => openInfoInspect({
+    icon: "📖", title: "探索技能 · 温故知新",
+    badges: [store.run && store.run.skillCd > 0 ? "还需 " + store.run.skillCd + " 场战斗" : "已就绪", "每 3 战充能"],
+    body: "充能完成后可从 3 张随机儒生卡牌中择一加入牌库，助你更快凑齐流派核心。"
+  }));
+  bindLongPress(document.getElementById("btn-pre-equip"), () => openInfoInspect({
+    icon: "🪶", title: "书箧预装器物",
+    badges: ["当前上限 " + (store.run ? store.run.equipSlots : 2) + " 格"],
+    body: "可提前挑选牌库中的器物牌穿戴在身，每场战斗第 1 回合自动装备生效，无需消耗手牌与行动力。",
+    keywords: ["器物"]
+  }));
   document.getElementById("btn-end-turn").onclick = () => endPlayerTurn();
   document.getElementById("btn-skill").onclick = () => {
     const r = store.run;
