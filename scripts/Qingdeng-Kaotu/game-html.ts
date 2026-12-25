@@ -1,4 +1,4 @@
-// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.6.0
+// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.6.1
 
 export function buildGameHtml(params: {
   assets: Record<string, string>
@@ -92,8 +92,25 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
 
 /* Title Screen */
 #screen-title {
+  position: relative;
   justify-content: space-between; align-items: center;
   padding: calc(var(--safe-top) + 20px) 18px calc(var(--safe-bottom) + 18px);
+}
+.title-sound-btn {
+  position: absolute;
+  top: calc(var(--safe-top) + 12px);
+  right: 14px;
+  z-index: 6;
+  min-width: 36px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  font-size: 14px;
+  background: rgba(16,25,30,0.78);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 .title-header { text-align: center; margin-top: 4px; }
 .title-badge {
@@ -1012,8 +1029,9 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
 
   <!-- Title Screen -->
   <section id="screen-title" class="screen active">
+    <button id="btn-sound-t" class="icon-btn title-sound-btn" aria-label="声音开关">🔊</button>
     <div class="title-header">
-      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.6.0</div>
+      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.6.1</div>
       <h1 class="title-main">青灯考途</h1>
       <div class="title-sub">第一章 · 暮雨兰若（三幕 24 遭遇 · 含隐藏地宫）</div>
     </div>
@@ -1337,106 +1355,151 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   // --- Web Audio Engine + Looping BGM Crossfade & Voice Ducking ---
   let audioCtx = null;
   let masterGain = null;
+  let bgmBusGain = null;
   let noiseBuf = null;
   let rainNode = null;
   let rainGain = null;
 
   const BGM_BASE_VOL = 0.42;
   const BGM_DUCK_RATIO = 0.30;
-  let bgmCurrentAudio = null;
+  const BGM_FADE_SEC = 0.8;
+  const bgmBufferCache = {};
+  const bgmDecoding = {};
+  let bgmCurrentNode = null;
+  let bgmCurrentGain = null;
   let bgmCurrentKey = null;
   let bgmDesiredKey = null;
   let bgmDucked = false;
-  let bgmFadeTimer = null;
-  let bgmDuckTimer = null;
+  let bgmPlayToken = 0;
 
-  function getBgmTargetVol() {
+  function dataUriToArrayBuffer(dataUri) {
+    const comma = dataUri.indexOf(",");
+    const b64 = comma >= 0 ? dataUri.slice(comma + 1) : dataUri;
+    const bin = atob(b64);
+    const len = bin.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  function getBgmBusTarget() {
     if (!store.soundOn) return 0;
     return bgmDucked ? (BGM_BASE_VOL * BGM_DUCK_RATIO) : BGM_BASE_VOL;
   }
 
-  function rampBgmVolume(targetVol, durationMs) {
-    if (!bgmCurrentAudio) return;
-    if (bgmDuckTimer) { clearInterval(bgmDuckTimer); bgmDuckTimer = null; }
-    const audio = bgmCurrentAudio;
-    const startVol = audio.volume;
-    const steps = Math.max(1, Math.round((durationMs || 220) / 30));
-    let step = 0;
-    bgmDuckTimer = setInterval(() => {
-      step++;
-      const t = Math.min(1, step / steps);
-      try { audio.volume = Math.max(0, Math.min(1, startVol + (targetVol - startVol) * t)); } catch {}
-      if (t >= 1) {
-        clearInterval(bgmDuckTimer);
-        bgmDuckTimer = null;
-      }
-    }, 30);
+  function applyBgmBusGain(tc) {
+    if (!audioCtx || !bgmBusGain) return;
+    const now = audioCtx.currentTime;
+    try {
+      bgmBusGain.gain.cancelScheduledValues(now);
+      bgmBusGain.gain.setTargetAtTime(getBgmBusTarget(), now, tc || 0.08);
+    } catch {}
   }
 
   function setBgmDuck(ducked) {
     bgmDucked = !!ducked;
-    if (bgmCurrentAudio && !bgmFadeTimer && store.soundOn) {
-      rampBgmVolume(getBgmTargetVol(), 220);
+    applyBgmBusGain(0.08);
+  }
+
+  function stopBgmNode(node, gainNode, fadeSec) {
+    if (!node) return;
+    const ctx = audioCtx;
+    if (ctx && gainNode && fadeSec > 0) {
+      const now = ctx.currentTime;
+      try {
+        gainNode.gain.cancelScheduledValues(now);
+        gainNode.gain.setValueAtTime(gainNode.gain.value, now);
+        gainNode.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+        node.stop(now + fadeSec + 0.05);
+        return;
+      } catch {}
     }
+    try { node.stop(); } catch {}
+    try { node.disconnect(); } catch {}
+    if (gainNode) { try { gainNode.disconnect(); } catch {} }
+  }
+
+  function loadBgmBuffer(key) {
+    if (!audioCtx || !key || !ASSETS || !ASSETS[key]) return Promise.resolve(null);
+    if (bgmBufferCache[key]) return Promise.resolve(bgmBufferCache[key]);
+    if (bgmDecoding[key]) return bgmDecoding[key];
+    const p = (async () => {
+      try {
+        const ab = dataUriToArrayBuffer(ASSETS[key]);
+        const buf = await audioCtx.decodeAudioData(ab);
+        bgmBufferCache[key] = buf;
+        return buf;
+      } catch (e) {
+        return null;
+      } finally {
+        delete bgmDecoding[key];
+      }
+    })();
+    bgmDecoding[key] = p;
+    return p;
+  }
+
+  function startDecodedBgm(key, buf) {
+    if (!audioCtx || !bgmBusGain || !buf || !store.soundOn || bgmDesiredKey !== key) return;
+    if (bgmCurrentKey === key && bgmCurrentNode) {
+      applyBgmBusGain(0.12);
+      return;
+    }
+    const oldNode = bgmCurrentNode;
+    const oldGain = bgmCurrentGain;
+    const now = audioCtx.currentTime;
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(1.0, now + BGM_FADE_SEC);
+    src.connect(g);
+    g.connect(bgmBusGain);
+    try { src.start(now); } catch { return; }
+    bgmCurrentNode = src;
+    bgmCurrentGain = g;
+    bgmCurrentKey = key;
+    if (oldNode) stopBgmNode(oldNode, oldGain, BGM_FADE_SEC);
+    applyBgmBusGain(0.12);
   }
 
   function playBgm(key) {
     bgmDesiredKey = key || null;
     if (!key || !ASSETS || !ASSETS[key]) return;
     if (!store.soundOn) {
-      if (bgmCurrentAudio) {
-        try { bgmCurrentAudio.pause(); } catch {}
+      if (bgmCurrentNode) {
+        stopBgmNode(bgmCurrentNode, bgmCurrentGain, 0.15);
+        bgmCurrentNode = null;
+        bgmCurrentGain = null;
+        bgmCurrentKey = null;
       }
       return;
     }
-    if (bgmCurrentKey === key && bgmCurrentAudio) {
-      if (bgmCurrentAudio.paused) {
-        try { bgmCurrentAudio.volume = getBgmTargetVol(); } catch {}
-        bgmCurrentAudio.play().catch(() => {});
-      } else if (!bgmFadeTimer) {
-        rampBgmVolume(getBgmTargetVol(), 240);
-      }
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    if (bgmCurrentKey === key && bgmCurrentNode) {
+      applyBgmBusGain(0.12);
       return;
     }
-    if (bgmFadeTimer) { clearInterval(bgmFadeTimer); bgmFadeTimer = null; }
-    if (bgmDuckTimer) { clearInterval(bgmDuckTimer); bgmDuckTimer = null; }
-    const oldAudio = bgmCurrentAudio;
-    const oldStartVol = oldAudio ? oldAudio.volume : 0;
-    const nextAudio = new Audio(ASSETS[key]);
-    nextAudio.loop = true;
-    nextAudio.volume = 0;
-    bgmCurrentAudio = nextAudio;
-    bgmCurrentKey = key;
-    nextAudio.play().catch(() => {});
-    const steps = 16;
-    let step = 0;
-    bgmFadeTimer = setInterval(() => {
-      step++;
-      const t = Math.min(1, step / steps);
-      const tv = getBgmTargetVol();
-      try { nextAudio.volume = Math.max(0, Math.min(1, tv * t)); } catch {}
-      if (oldAudio) {
-        try { oldAudio.volume = Math.max(0, Math.min(1, oldStartVol * (1 - t))); } catch {}
-      }
-      if (t >= 1) {
-        clearInterval(bgmFadeTimer);
-        bgmFadeTimer = null;
-        if (oldAudio && oldAudio !== bgmCurrentAudio) {
-          try { oldAudio.pause(); oldAudio.currentTime = 0; } catch {}
-        }
-      }
-    }, 50);
+    const token = ++bgmPlayToken;
+    const cached = bgmBufferCache[key];
+    if (cached) {
+      startDecodedBgm(key, cached);
+      return;
+    }
+    loadBgmBuffer(key).then(buf => {
+      if (token !== bgmPlayToken) return;
+      if (buf) startDecodedBgm(key, buf);
+    });
   }
 
   function resumeBgmIfNeeded() {
     if (!store.soundOn || !bgmDesiredKey) return;
-    if (bgmCurrentAudio && bgmCurrentKey === bgmDesiredKey) {
-      if (bgmCurrentAudio.paused) {
-        try { bgmCurrentAudio.volume = getBgmTargetVol(); } catch {}
-        bgmCurrentAudio.play().catch(() => {});
-      }
-    } else {
+    if (!bgmCurrentNode || bgmCurrentKey !== bgmDesiredKey) {
       playBgm(bgmDesiredKey);
+    } else {
+      applyBgmBusGain(0.1);
     }
   }
 
@@ -1451,6 +1514,9 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         comp.ratio.value = 4;
         masterGain = audioCtx.createGain();
         masterGain.gain.value = store.soundOn ? 0.85 : 0;
+        bgmBusGain = audioCtx.createGain();
+        bgmBusGain.gain.value = getBgmBusTarget();
+        bgmBusGain.connect(masterGain);
         masterGain.connect(comp);
         comp.connect(audioCtx.destination);
         const sr = audioCtx.sampleRate;
@@ -1458,12 +1524,15 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         const ch = noiseBuf.getChannelData(0);
         for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
       }
-      if (audioCtx.state === "suspended") audioCtx.resume();
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().then(() => {
+          startRainAmbience();
+          resumeBgmIfNeeded();
+        }).catch(() => {});
+      }
       startRainAmbience();
-      resumeBgmIfNeeded();
       return audioCtx;
     } catch (e) {
-      resumeBgmIfNeeded();
       return null;
     }
   }
@@ -1491,12 +1560,14 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       const now = audioCtx.currentTime;
       masterGain.gain.setTargetAtTime(store.soundOn ? 0.85 : 0, now, 0.04);
       if (rainGain) rainGain.gain.setTargetAtTime(store.soundOn ? 0.028 : 0, now, 0.08);
+      applyBgmBusGain(0.06);
     }
     if (!store.soundOn) {
-      if (bgmFadeTimer) { clearInterval(bgmFadeTimer); bgmFadeTimer = null; }
-      if (bgmDuckTimer) { clearInterval(bgmDuckTimer); bgmDuckTimer = null; }
-      if (bgmCurrentAudio) {
-        try { bgmCurrentAudio.volume = 0; bgmCurrentAudio.pause(); } catch {}
+      if (bgmCurrentNode) {
+        stopBgmNode(bgmCurrentNode, bgmCurrentGain, 0.15);
+        bgmCurrentNode = null;
+        bgmCurrentGain = null;
+        bgmCurrentKey = null;
       }
       if (activeVoiceAudio) {
         try { activeVoiceAudio.pause(); } catch {}
@@ -1504,8 +1575,17 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       }
       bgmDucked = false;
     } else {
+      ensureAudio();
       resumeBgmIfNeeded();
     }
+  }
+
+  function syncSoundButtons() {
+    const icon = store.soundOn ? "🔊" : "🔇";
+    ["t", "e", "c"].forEach(s => {
+      const el = document.getElementById("btn-sound-" + s);
+      if (el) el.textContent = icon;
+    });
   }
 
   function playNoiseBurst(dur, f1, f2, q, vol, type) {
@@ -1589,8 +1669,28 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     } catch (e) {}
   }
 
-  ["touchstart", "pointerdown", "click"].forEach(evt => {
-    window.addEventListener(evt, () => { ensureAudio(); }, { once: true, passive: true });
+  const AUDIO_UNLOCK_EVENTS = ["touchstart", "touchend", "pointerdown", "click"];
+  function unlockAudioGesture() {
+    const ctx = ensureAudio();
+    if (ctx && ctx.state === "suspended") {
+      ctx.resume().then(() => {
+        resumeBgmIfNeeded();
+        if (ctx.state === "running") {
+          AUDIO_UNLOCK_EVENTS.forEach(e => window.removeEventListener(e, unlockAudioGesture, true));
+        }
+      }).catch(() => {});
+    } else if (ctx && ctx.state === "running") {
+      resumeBgmIfNeeded();
+      AUDIO_UNLOCK_EVENTS.forEach(e => window.removeEventListener(e, unlockAudioGesture, true));
+    }
+  }
+  AUDIO_UNLOCK_EVENTS.forEach(evt => {
+    window.addEventListener(evt, unlockAudioGesture, { capture: true, passive: true });
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && store.soundOn && audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().then(() => resumeBgmIfNeeded()).catch(() => {});
+    }
   });
 
   // --- Save / Load ---
@@ -2611,7 +2711,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     document.getElementById("hud-coin-" + suffix).textContent = "💰 " + r.coins;
     document.getElementById("hud-ren-" + suffix).textContent = "仁 " + r.renxin;
     document.getElementById("hud-zhi-" + suffix).textContent = "执 " + r.zhinian;
-    document.getElementById("btn-sound-" + suffix).textContent = store.soundOn ? "🔊" : "🔇";
+    syncSoundButtons();
     if (suffix === "e") {
       document.getElementById("btn-deck-e").textContent = "牌库 " + r.deck.length;
     }
@@ -5317,6 +5417,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   // --- Title Screen ---
   function renderTitle() {
     setBg("bg_01_temple_gate");
+    syncSoundButtons();
     playBgm("bgm_explore_early");
     document.getElementById("title-hero-img").src = ASSETS.char_scholar;
     const contBtn = document.getElementById("btn-continue");
@@ -5425,17 +5526,21 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     persistState();
     openCardPickModal("温故知新", "你翻阅随身书卷，顿悟新法，择一加入牌库：", false, () => enterExplore());
   };
-  ["e", "c"].forEach(s => {
-    document.getElementById("btn-sound-" + s).onclick = () => {
+  ["t", "e", "c"].forEach(s => {
+    const btn = document.getElementById("btn-sound-" + s);
+    if (!btn) return;
+    btn.onclick = () => {
       store.soundOn = !store.soundOn;
       ensureAudio();
       syncAudioMute();
       persistState();
-      updateHud(s);
+      syncSoundButtons();
+      if (s !== "t") updateHud(s);
     };
   });
 
   loadState();
+  syncSoundButtons();
   initRainCanvas();
   renderTitle();
 })();
