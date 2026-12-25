@@ -1,5 +1,5 @@
-// Game data for 《青灯考途》 v0.3.0 — Chapter 1: 暮雨兰若 (Class: 儒生 · 沈青崖)
-// 36 cards, 14 blessings, 10 passive-trait enemies, 22-page 3-act run, talents & nightmare tiers.
+// Game data for 《青灯考途》 v0.4.0 — Chapter 1: 暮雨兰若 (Class: 儒生 · 沈青崖)
+// 36 cards, 14 blessings, 4 consumables, 12 enemies (incl. 2 hidden bosses), 24-page 3-act run, charge/break & codex.
 
 export type CardType = "attack" | "action" | "equip" | "counter" | "special" | "curse"
 
@@ -30,10 +30,22 @@ export interface BlessingDef {
   downside?: string
 }
 
+export interface ConsumableDef {
+  id: string
+  name: string
+  art: string
+  price: number
+  tag: string
+  desc: string
+  lore: string
+  effectKey: "soul_talisman" | "fox_wine" | "cinnabar_pill" | "paper_substitute"
+}
+
 export interface EnemyIntent {
-  type: "attack" | "multi_attack" | "armor" | "curse" | "curse_paper" | "buff" | "heal"
+  type: "attack" | "multi_attack" | "armor" | "curse" | "curse_paper" | "buff" | "heal" | "charge"
   value: number
   hits?: number
+  chargeThreshold?: number
   label: string
 }
 
@@ -44,17 +56,20 @@ export interface EnemyDef {
   art: string
   artPhase2?: string
   namePhase2?: string
+  bg?: string
   hp: number
   xp: number
   coins: number
   isElite?: boolean
   isBoss?: boolean
+  isHiddenBoss?: boolean
   passiveId?: string
   passiveName?: string
   passiveDesc?: string
   passiveP2Name?: string
   passiveP2Desc?: string
   initArmor?: number
+  lore: string
   introLine: string
   phase2Line?: string
   defeatLine: string
@@ -76,7 +91,11 @@ export interface DialogueChoice {
   hpDelta?: number
   addCard?: string
   addBlessing?: string
+  addConsumable?: string
   triggerBattle?: string
+  nextEvent?: string
+  endingId?: string
+  bonusSparks?: number
   flag?: string
   reply: string
 }
@@ -118,11 +137,55 @@ export const GAME_DATA = {
       initDraw: 3,
       initMaxHand: 6,
       initEquipSlots: 2,
+      initPouchSlots: 3,
       initCoins: 22,
       xpTable: [0, 14, 30, 50, 76, 108, 148],
     },
-    totalPages: 22,
+    totalPages: 24,
   },
+
+  consumables: [
+    {
+      id: "soul_talisman",
+      name: "镇魂黄符",
+      art: "item_soul_talisman",
+      price: 18,
+      tag: "破招 / 穿刺",
+      desc: "造成 8 点穿刺伤害；若敌方正在「蓄力」，立刻破招打断并施加 2 层「破绽」。",
+      lore: "以雄鸡血混朱砂绘成的古旧镇魂符，遇邪祟蓄势时一贴即炸，最破妖法。",
+      effectKey: "soul_talisman",
+    },
+    {
+      id: "fox_wine",
+      name: "狐火浊酒",
+      art: "item_fox_wine",
+      price: 18,
+      tag: "爆发 / 过牌",
+      desc: "本回合行动力 +2，并立刻抽 2 张牌；烈酒灼喉，自损 2 点生命。",
+      lore: "荒山野狐酿于陶壶中的诡异浊酒，酒面浮着幽蓝火苗，饮之神思如电却伤气血。",
+      effectKey: "fox_wine",
+    },
+    {
+      id: "cinnabar_pill",
+      name: "朱砂凝神丹",
+      art: "item_cinnabar_pill",
+      price: 16,
+      tag: "回血 / 净化",
+      desc: "回复 10 点生命，并立刻净化手牌中所有诅咒牌（妄念、招魂纸钱）。",
+      lore: "道门秘炼的暗红丹丸，含于舌下清苦刺鼻，能压住兰若古刹的阴风魇气。",
+      effectKey: "cinnabar_pill",
+    },
+    {
+      id: "paper_substitute",
+      name: "替身纸偶",
+      art: "item_paper_substitute",
+      price: 20,
+      tag: "替死 / 护身",
+      desc: "获得「替身」护佑：本回合完全抵挡敌方下一次攻击（含多段与蓄力重击），并获 8 点浩然气。",
+      lore: "以生辰八字贴于背脊的素白纸人，危急时替主受劫，化作满地残灰。",
+      effectKey: "paper_substitute",
+    },
+  ] as ConsumableDef[],
 
   talents: [
     { id: "t_hp", name: "气血绵长", cost: 1, icon: "❤️", desc: "开局最大生命 +6。" },
@@ -776,6 +839,7 @@ export const GAME_DATA = {
       passiveId: "weasel_armor",
       passiveName: "讨封蛊惑",
       passiveDesc: "你单回合每打出第 4 张牌，其获得 4 点护甲。",
+      lore: "栖身破庙残碑下的百年黄鼬，专挑独行读书人讨封问话。答错一字，便会被它借走三年阳寿与文运。",
       introLine: "「书生，你看我这身旧袍，像人，还是像仙？」",
       defeatLine: "「读书人好硬的嘴骨头……算我今夜走眼！」",
       intents: [
@@ -796,6 +860,7 @@ export const GAME_DATA = {
       passiveId: "paper_body",
       passiveName: "纸身畏火",
       passiveDesc: "普通伤害单次上限 6 点；穿刺与墨毒伤害翻倍！",
+      lore: "灵堂失火后逃出的扎纸仆从，肩挑一对渗血白灯笼，雨夜里总在荒道寻找能替自己进城的活人皮囊。",
       introLine: "「吉时已到，公子这副皮囊，借小人扛进城去罢……」",
       defeatLine: "纸灯骤灭，残纸随雨散作一地灰烬。",
       intents: [
@@ -815,6 +880,7 @@ export const GAME_DATA = {
       passiveId: "ink_leech",
       passiveName: "噬墨回春",
       passiveDesc: "你每打出 1 张行动牌，其回复 2 点生命。",
+      lore: "早年随主赶考却冻毙于兰若藏经阁的书童怨灵，浑身滴落黏稠冷墨，逢人便笑着递出浸血的旧考卷。",
       introLine: "「公子，您落下的考卷……奴才给您送来了，嘻嘻。」",
       defeatLine: "书匣跌落，满地黑墨化作一缕青烟消散。",
       intents: [
@@ -835,6 +901,7 @@ export const GAME_DATA = {
       passiveId: "bride_curse",
       passiveName: "冥婚缠身",
       passiveDesc: "每 2 回合往你手牌塞入 1 张「招魂纸钱」。",
+      lore: "被配作阴亲的素白纸偶，身穿褪色大红绣鞋与嫁衣，每逢阴雨便随无声纸轿游荡回廊，专寻落单郎君拜堂。",
       introLine: "「郎君既掀了盖头……今夜便留下来拜堂罢。」",
       defeatLine: "红盖头飘落青阶，只余一张褪色的冥婚红帖。",
       intents: [
@@ -855,6 +922,7 @@ export const GAME_DATA = {
       passiveId: "mist_dodge",
       passiveName: "妖雾避锋",
       passiveDesc: "每回合第 1 次受到的攻击伤害减少 3 点。",
+      lore: "潜伏于荒寺飞檐间的老狐妖，擅借夜雨雾气化形避锋，专伺疲惫旅人松懈时夺其文气。",
       introLine: "「讨封不成，便借公子三年文运一用！」",
       defeatLine: "灰影哀鸣一声，蹿入廊外大雨不见踪影。",
       intents: [
@@ -876,11 +944,13 @@ export const GAME_DATA = {
       passiveId: "huapi_shell",
       passiveName: "画皮护身",
       passiveDesc: "开局 12 护甲；有甲时攻击 +3，破甲时陷入 2 层破绽！",
+      lore: "夜半于孤灯下以朱砂细笔修补美人画皮的恶鬼，皮囊之下青面獠牙，最爱剥取清俊书生的好皮相。",
       introLine: "「公子看奴家这眉画得可还对称？若不喜，换公子的皮来画如何？」",
       defeatLine: "美人皮寸寸撕裂，露出底下青面獠牙的枯影，惨嚎化灰。",
       intents: [
         { type: "attack", value: 8, label: "朱笔剜心 8" },
         { type: "armor", value: 10, label: "补皮画眉 10甲" },
+        { type: "charge", value: 18, chargeThreshold: 12, label: "蓄力·剥皮画骨 18" },
         { type: "multi_attack", value: 5, hits: 2, label: "鬼爪撕皮 5×2" },
       ],
       postBattleEventId: "evt_huapi_aftermath",
@@ -897,11 +967,13 @@ export const GAME_DATA = {
       passiveId: "bell_drain",
       passiveName: "摄魂铃音",
       passiveDesc: "若你未装备任何器物，每回合初始行动力 -1。",
+      lore: "头戴破竹笠、手持铜铃的湘西阴客，铃响三声可令活人失魂落魄，化作其身后僵行队伍的一员。",
       introLine: "「一铃定魂，二铃追命，书生且随阴队同往黄泉罢。」",
       defeatLine: "青铜铃滚落泥水，背后几道僵影应声倒地化作稻草。",
       intents: [
         { type: "attack", value: 9, label: "摄魂铃 9" },
         { type: "curse", value: 1, label: "镇魂符 1妄念" },
+        { type: "charge", value: 19, chargeThreshold: 12, label: "蓄力·百鬼镇魂 19" },
         { type: "multi_attack", value: 6, hits: 2, label: "阴兵冲撞 6×2" },
       ],
     },
@@ -917,6 +989,7 @@ export const GAME_DATA = {
       passiveId: "taoist_ward",
       passiveName: "道法护体",
       passiveDesc: "每回合首次受到穿刺伤害时，立即获得 4 点护甲。",
+      lore: "独眼佩桃木剑的游方散道，口称斩妖除魔，却对妖物内丹与古刹秘宝怀有难以言说的执念。",
       introLine: "「既不识贫道好意，那便让我掂掂你这身浩然正气！」",
       defeatLine: "「咳……好一个刚直书生。这破庙里的水，比你想的深得多。」",
       intents: [
@@ -937,6 +1010,7 @@ export const GAME_DATA = {
       passiveId: "fox_charm",
       passiveName: "魅香迷魂",
       passiveDesc: "你单回合第 4 张牌起，每出 1 张牌受到 1 点伤害（护甲可挡）。",
+      lore: "隐居兰若偏殿红纱帐中的白衣狐女，媚骨天成却身负旧伤，既借魅香惑人，又暗藏对前路柳家大宅的警示。",
       introLine: "「公子既袖藏赤焰符而来，那便莫怪小青在幽帐里与你清算旧账……」",
       defeatLine: "纱幔散落，她跌坐青阶，青灯摇曳欲灭却仍含泪望你。",
       intents: [
@@ -962,22 +1036,74 @@ export const GAME_DATA = {
       passiveDesc: "一阶段每回合首次受到 ≥10 点的单次伤害减半。",
       passiveP2Name: "枯槐汲魂",
       passiveP2Desc: "二阶段每回合开始自动获得 4 甲并回复 3 血。",
+      lore: "兰若寺残殿中端坐百年的老僧，外相慈眉善目，袈裟之下早已与千年枯槐合为一体，专吞迷途书生精魄。",
       introLine: "「施主既入兰若，何必再赴京城功名场？留下三魂，听老衲诵经罢。」",
       phase2Line: "袈裟崩裂，千年枯槐破体而出！「伪善书生，今日便化作老衲槐下养料！」",
       defeatLine: "枯枝寸寸化灰，残月穿云照进破殿。兰若寺的雨，终于停了。",
       intents: [
         { type: "attack", value: 9, label: "佛珠镇压 9" },
         { type: "curse", value: 1, label: "梵音惑心 1妄念" },
+        { type: "charge", value: 22, chargeThreshold: 14, label: "蓄力·枯禅镇压 22" },
         { type: "armor", value: 12, label: "金钟护体 12甲" },
-        { type: "attack", value: 12, label: "禅杖重击 12" },
       ],
       phase2Intents: [
         { type: "multi_attack", value: 6, hits: 2, label: "枯藤绞杀 6×2" },
         { type: "curse_paper", value: 2, label: "槐魅招魂 2纸钱" },
-        { type: "attack", value: 14, label: "幽冥鬼爪 14" },
+        { type: "charge", value: 26, chargeThreshold: 16, label: "蓄力·槐根噬魂 26" },
         { type: "heal", value: 9, label: "汲取阴气 回9血" },
       ],
       postBattleEventId: "evt_chapter1_ending",
+    },
+    boss_wenkui: {
+      id: "boss_wenkui",
+      name: "墨骨文魁",
+      title: "隐藏首领 · 兰若地宫（仁心线）",
+      art: "char_boss_wenkui",
+      bg: "bg_08_crypt_hall",
+      hp: 108,
+      xp: 60,
+      coins: 80,
+      isBoss: true,
+      isHiddenBoss: true,
+      initArmor: 10,
+      passiveId: "wenkui_ink",
+      passiveName: "状元怨墨",
+      passiveDesc: "每回合末若你仍有剩余行动力，其获得 6 护甲；每次破招额外承受 8 点穿刺伤害。",
+      lore: "三百年前赴京中魁却惨死兰若地宫的状元枯骨，身披残破大红状元袍，执朱砂判官笔审尽世间虚伪文人。",
+      introLine: "「满腹仁义，能敌几分科场血墨？且让本魁亲批你这份卷子！」",
+      defeatLine: "朱笔折断，红袍枯骨缓缓向你拱手一揖，化作漫天金墨消散于地宫。",
+      intents: [
+        { type: "attack", value: 11, label: "判官朱批 11" },
+        { type: "armor", value: 12, label: "状元金榜 12甲" },
+        { type: "charge", value: 24, chargeThreshold: 15, label: "蓄力·朱笔勾魂 24" },
+        { type: "multi_attack", value: 6, hits: 2, label: "千字墨鞭 6×2" },
+      ],
+      postBattleEventId: "evt_ending_true_dawn",
+    },
+    boss_jiuwei: {
+      id: "boss_jiuwei",
+      name: "九尾赤魅",
+      title: "隐藏首领 · 兰若地宫（执念线）",
+      art: "char_boss_jiuwei",
+      bg: "bg_08_crypt_hall",
+      hp: 102,
+      xp: 60,
+      coins: 80,
+      isBoss: true,
+      isHiddenBoss: true,
+      passiveId: "jiuwei_flame",
+      passiveName: "赤魅狐火",
+      passiveDesc: "每回合开始往你手牌塞入 1 张「妄念」；你每祛除或净化 1 张诅咒牌，其失去 5 点生命。",
+      lore: "镇压于兰若地宫深处的千年赤尾天狐，绯红纱衣半掩玉骨，专噬心怀滔天执念的贪嗔旅人，以红烛鬼宴锁魂永夜。",
+      introLine: "「好浓的执念香气……书生，这地宫红烛已为你点好，可愿共饮一杯合卺酒？」",
+      defeatLine: "九尾赤焰骤敛，她在红纱余烬中轻笑一声：「记住这缕焦香，我们在京城再会……」",
+      intents: [
+        { type: "multi_attack", value: 6, hits: 2, label: "赤纱缠颈 6×2" },
+        { type: "curse_paper", value: 1, label: "红烛惑魂 1纸钱" },
+        { type: "charge", value: 25, chargeThreshold: 15, label: "蓄力·九尾焚心 25" },
+        { type: "heal", value: 10, label: "吸魂续焰 回10血" },
+      ],
+      postBattleEventId: "evt_ending_true_demon",
     },
   } as Record<string, EnemyDef>,
 
@@ -1187,31 +1313,152 @@ export const GAME_DATA = {
         },
       ],
     },
+    evt_secret_gate_mercy: {
+      id: "evt_secret_gate_mercy",
+      title: "地宫异动 · 仁心感应",
+      speaker: "兰若地宫石门",
+      art: "char_boss_wenkui",
+      bg: "bg_08_crypt_hall",
+      body: "无相老僧伏诛后，大殿青砖竟缓缓裂开一道暗阶。你一路秉持仁心，怀中青灯骤然大亮，照见阶下石门刻着一行血字：「三百年前状元冤魂在此待考」。地宫深处隐约传来朱笔落纸的沙沙声……",
+      choices: [
+        {
+          id: "enter_crypt_wenkui",
+          text: "持灯步入地宫，直面墨骨文魁",
+          classTag: "仁心真线",
+          hint: "挑战隐藏首领「墨骨文魁」· 通关解锁真结局与 +3 星火",
+          triggerBattle: "boss_wenkui",
+          reply: "青灯破开地宫浓雾，高台之上，一具身披残破状元红袍的枯骨缓缓抬起朱笔……",
+        },
+        {
+          id: "skip_crypt_mercy",
+          text: "收灯作揖，就此离开兰若山门",
+          hint: "跳过隐藏战，直接结算第一章常世结局",
+          nextEvent: "evt_chapter1_ending",
+          reply: "你向暗阶深深一揖，转身迎向雨霁后的残月山门。",
+        },
+      ],
+    },
+    evt_secret_gate_demon: {
+      id: "evt_secret_gate_demon",
+      title: "红烛鬼门 · 执念召魅",
+      speaker: "兰若地宫红帐",
+      art: "char_boss_jiuwei",
+      bg: "bg_08_crypt_hall",
+      body: "枯槐灰烬尚未散尽，地底却透出一股浓烈脂粉与焦香。你周身缠绕的深重执念震开了殿后封印——猩红喜烛沿石阶一路燃入地宫，隐约可见九条赤红狐尾在纱幔后摇曳轻笑……",
+      choices: [
+        {
+          id: "enter_crypt_jiuwei",
+          text: "踏入红烛地宫，会一会九尾赤魅",
+          classTag: "执念真线",
+          hint: "挑战隐藏首领「九尾赤魅」· 通关解锁真结局与 +3 星火",
+          triggerBattle: "boss_jiuwei",
+          reply: "红纱无风自动，九尾赤魅赤足踏过满地烛泪，含笑向你举起合卺毒酒……",
+        },
+        {
+          id: "skip_crypt_demon",
+          text: "冷哼拂袖，不贪妖魅鬼宴",
+          hint: "跳过隐藏战，直接结算第一章常世结局",
+          nextEvent: "evt_chapter1_ending",
+          reply: "你压下心头燥火，头也不回地踏出兰若残殿。",
+        },
+      ],
+    },
+    evt_ending_true_dawn: {
+      id: "evt_ending_true_dawn",
+      title: "破晓青灯 · 仁心真结局",
+      speaker: "兰若晨雾",
+      art: "bg_09_ending_dawn",
+      bg: "bg_09_ending_dawn",
+      body: "墨骨文魁的百年冤念终于随金墨散去。走出地宫时，连夜暴雨已歇，一缕淡金晨光刺破荒寺薄雾，洒在青石官道上。你手中的青灯犹带余温，远方柳家绣楼的轮廓在曦光下不再那般可怖——此去京城，必有正道可循。",
+      choices: [
+        {
+          id: "ending_true_dawn_confirm",
+          text: "迎着晨光，续写考途新篇",
+          classTag: "真结局",
+          hint: "解锁真结局「破晓青灯」· 额外奖励 +3 星火",
+          endingId: "true_dawn",
+          bonusSparks: 3,
+          reply: "天地清朗，文心如洗。你已彻底勘破第一章《暮雨兰若》的仁心真局！",
+        },
+      ],
+    },
+    evt_ending_true_demon: {
+      id: "evt_ending_true_demon",
+      title: "红烛鬼宴 · 执念真结局",
+      speaker: "地宫猩红夜宴",
+      art: "bg_10_ending_demon",
+      bg: "bg_10_ending_demon",
+      body: "九尾赤魅伏首化作一缕赤焰没入你袖中青灯，灯火从此转作妖冶猩红。地宫红烛彻夜不熄，你立于残殿高阶回望荒山，只觉世间鬼魅与朝堂权贵不过如此——既已踏入暗夜，便以执念为刃，斩出一条属于自己的青云鬼途。",
+      choices: [
+        {
+          id: "ending_true_demon_confirm",
+          text: "提着赤焰青灯，步入暗夜官道",
+          classTag: "真结局",
+          hint: "解锁真结局「红烛鬼宴」· 额外奖励 +3 星火",
+          endingId: "true_demon",
+          bonusSparks: 3,
+          reply: "赤灯照影，万邪俯首。你已彻底踏破第一章《暮雨兰若》的执念真局！",
+        },
+      ],
+    },
     evt_chapter1_ending: {
       id: "evt_chapter1_ending",
       title: "雨霁兰若 · 第一章终",
       speaker: "残月荒寺",
       art: "bg_03_boss_shrine",
-      body: "千年槐魅终于伏诛，破殿梁间透下一束清冷月光。你整了整湿透的青衫，背起书箧踏出山门。远方官道尽头，一座灯火通明的荒野大宅正隐约浮现在薄雾之中……",
+      body: "千年槐魅终于伏诛，破殿梁间透下一束清冷月光。你整了整湿透的青衫，背起书箧踏出山门。远方官道尽头，一座灯火通明的荒野大宅正隐约浮现在薄雾之中……（传闻若仁心 ≥ 5 或执念 ≥ 4，殿下地宫秘门将于战后开启。）",
       choices: [
         {
           id: "ch1_finish_ren",
           text: "秉持仁心，持灯赴前路",
           classTag: "儒生",
-          hint: "结算第一章《暮雨兰若》通关记录",
+          hint: "结算第一章《暮雨兰若》常世仁心结局",
           renxin: 1,
+          endingId: "ch1_mercy",
           reply: "你心念澄明，怀中书卷微暖。第二章《荒野绣楼》的帷幕，正待来日揭晓。",
         },
         {
           id: "ch1_finish_zhi",
           text: "斩尽妖邪，唯求功名大道",
-          hint: "结算第一章《暮雨兰若》通关记录",
+          hint: "结算第一章《暮雨兰若》常世执念结局",
           zhinian: 1,
+          endingId: "ch1_demon",
           reply: "你收紧腰间戒尺，眼中寒芒更盛。无论前方绣楼藏着何等妖魅，皆难阻你赴京之路。",
         },
       ],
     },
   } as Record<string, StoryEventDef>,
+
+  codex: {
+    scenes: [
+      { id: "bg_01_temple_gate", name: "暮雨山门", desc: "暮雨滂沱的兰若古刹山门，青灯独行，荒碑隐现。" },
+      { id: "bg_02_temple_hall", name: "兰若外殿", desc: "年久失修的古刹山门与偏殿，阴风穿梁，佛像斑驳。" },
+      { id: "bg_03_boss_shrine", name: "残月主殿", desc: "千年枯槐盘踞的大雄宝殿，无相老僧坐镇于此。" },
+      { id: "bg_04_sutra_pavilion", name: "藏经幽廊", desc: "荒寺深处曲折幽暗的藏经长廊，纸轿与怨灵常于此徘徊。" },
+      { id: "bg_05_back_courtyard", name: "荒寺后院", desc: "杂草丛生的荒寺后院，残灯冷雨，偶闻幽帐笑语。" },
+      { id: "bg_06_fox_boudoir", name: "破殿幽帐", desc: "荒寺偏室中凭空现出的暖红纱幔，苏小青栖身之所。" },
+      { id: "bg_07_blood_altar", name: "槐根血祠", desc: "古刹深处枯槐盘根的血色祭祠，磷火浮动，阴铃回荡不绝。" },
+      { id: "bg_08_crypt_hall", name: "兰若地宫", desc: "主殿青砖下隐藏百年的秘殿，镇压着状元枯骨与九尾赤魅。" },
+      { id: "bg_09_ending_dawn", name: "破晓官道", desc: "仁心真结局绘卷：暴雨初霁，金曦破雾，青灯照亮前程。" },
+      { id: "bg_10_ending_demon", name: "红烛鬼宴", desc: "执念真结局绘卷：猩红喜烛彻夜不熄，赤焰青灯映照鬼途。" },
+    ],
+    nodes: [
+      { id: "node_sutra_shelf", name: "藏经残阁", desc: "遗落在藏经阁的旧书架与盲翁，可以旧卷置换新秘卷并继承星级。" },
+      { id: "node_peddler", name: "雨夜货郎", desc: "冒雨叫卖的神秘货郎，售卖各类卡牌、机缘与随身符囊道具。" },
+      { id: "node_altar_mercy", name: "残破佛龛", desc: "尚存一丝香火气的古佛龛，可祈福、洗练牌库或获仁心机缘。" },
+      { id: "node_altar_demon", name: "阴邪血祭坛", desc: "渗着黑血的诡异邪坛，以气血或诅咒换取强大禁忌之力。" },
+      { id: "node_well", name: "枯井许愿", desc: "深不见底的寺中枯井，可精简移除多余旧牌，令牌库运转纯熟。" },
+      { id: "node_spring", name: "山泉药庐", desc: "荒寺偏院一口清冽甘泉，可回复气血，满血饮用更可增上限。" },
+      { id: "node_incense", name: "香案升星", desc: "古寺供奉的青铜香案，可焚香为任意可成长卡牌升星（最多 3★）。" },
+      { id: "node_copy_desk", name: "拓碑抄经案", desc: "藏经阁深处的青石抄经案，可将一张心仪卡牌连同星级完整拓印一份。" },
+    ],
+    endings: [
+      { id: "ch1_mercy", name: "常世 · 持灯仁途", art: "bg_03_boss_shrine", condition: "击败无相老僧，秉持仁心离开兰若寺" },
+      { id: "ch1_demon", name: "常世 · 斩邪功名", art: "bg_03_boss_shrine", condition: "击败无相老僧，心怀执念离开兰若寺" },
+      { id: "true_dawn", name: "真结局 · 破晓青灯", art: "bg_09_ending_dawn", condition: "仁心 ≥ 5 且不低于执念，步入地宫击败墨骨文魁" },
+      { id: "true_demon", name: "真结局 · 红烛鬼宴", art: "bg_10_ending_demon", condition: "执念 ≥ 4 且高于仁心，步入地宫击败九尾赤魅" },
+    ],
+  },
 
   levelUpChoices: [
     { id: "equip_slot", title: "器物槽位 +1", desc: "可同时装备更多文房器物（上限 4 格）", icon: "🪶" },
