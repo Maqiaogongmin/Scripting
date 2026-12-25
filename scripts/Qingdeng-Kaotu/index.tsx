@@ -38,7 +38,6 @@ async function main() {
     await controller.loadHTML(html)
     await controller.present({
       fullscreen: true,
-      navigationTitle: "青灯考途",
     })
   } finally {
     try {
