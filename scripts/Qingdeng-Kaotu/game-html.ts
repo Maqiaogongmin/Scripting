@@ -1,4 +1,4 @@
-// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.5.0
+// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.6.0
 
 export function buildGameHtml(params: {
   assets: Record<string, string>
@@ -1013,7 +1013,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   <!-- Title Screen -->
   <section id="screen-title" class="screen active">
     <div class="title-header">
-      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.5.0</div>
+      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.6.0</div>
       <h1 class="title-main">青灯考途</h1>
       <div class="title-sub">第一章 · 暮雨兰若（三幕 24 遭遇 · 含隐藏地宫）</div>
     </div>
@@ -1330,15 +1330,115 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (store.meta.rememberedChoices && (store.meta.rememberedChoices.fox_mercy_direct || store.meta.rememberedChoices.fox_tempt_trade)) {
       if (ASSETS.char_fox) unlocked.add("char_fox");
     }
-    return { count: unlocked.size, total: Object.keys(ASSETS).length };
+    const totalArt = Object.keys(ASSETS).filter(k => !k.startsWith("vo_") && !k.startsWith("bgm_")).length;
+    return { count: unlocked.size, total: totalArt };
   }
 
-  // --- Web Audio Engine (kept lightweight & muteable for future AI audio replacement) ---
+  // --- Web Audio Engine + Looping BGM Crossfade & Voice Ducking ---
   let audioCtx = null;
   let masterGain = null;
   let noiseBuf = null;
   let rainNode = null;
   let rainGain = null;
+
+  const BGM_BASE_VOL = 0.42;
+  const BGM_DUCK_RATIO = 0.30;
+  let bgmCurrentAudio = null;
+  let bgmCurrentKey = null;
+  let bgmDesiredKey = null;
+  let bgmDucked = false;
+  let bgmFadeTimer = null;
+  let bgmDuckTimer = null;
+
+  function getBgmTargetVol() {
+    if (!store.soundOn) return 0;
+    return bgmDucked ? (BGM_BASE_VOL * BGM_DUCK_RATIO) : BGM_BASE_VOL;
+  }
+
+  function rampBgmVolume(targetVol, durationMs) {
+    if (!bgmCurrentAudio) return;
+    if (bgmDuckTimer) { clearInterval(bgmDuckTimer); bgmDuckTimer = null; }
+    const audio = bgmCurrentAudio;
+    const startVol = audio.volume;
+    const steps = Math.max(1, Math.round((durationMs || 220) / 30));
+    let step = 0;
+    bgmDuckTimer = setInterval(() => {
+      step++;
+      const t = Math.min(1, step / steps);
+      try { audio.volume = Math.max(0, Math.min(1, startVol + (targetVol - startVol) * t)); } catch {}
+      if (t >= 1) {
+        clearInterval(bgmDuckTimer);
+        bgmDuckTimer = null;
+      }
+    }, 30);
+  }
+
+  function setBgmDuck(ducked) {
+    bgmDucked = !!ducked;
+    if (bgmCurrentAudio && !bgmFadeTimer && store.soundOn) {
+      rampBgmVolume(getBgmTargetVol(), 220);
+    }
+  }
+
+  function playBgm(key) {
+    bgmDesiredKey = key || null;
+    if (!key || !ASSETS || !ASSETS[key]) return;
+    if (!store.soundOn) {
+      if (bgmCurrentAudio) {
+        try { bgmCurrentAudio.pause(); } catch {}
+      }
+      return;
+    }
+    if (bgmCurrentKey === key && bgmCurrentAudio) {
+      if (bgmCurrentAudio.paused) {
+        try { bgmCurrentAudio.volume = getBgmTargetVol(); } catch {}
+        bgmCurrentAudio.play().catch(() => {});
+      } else if (!bgmFadeTimer) {
+        rampBgmVolume(getBgmTargetVol(), 240);
+      }
+      return;
+    }
+    if (bgmFadeTimer) { clearInterval(bgmFadeTimer); bgmFadeTimer = null; }
+    if (bgmDuckTimer) { clearInterval(bgmDuckTimer); bgmDuckTimer = null; }
+    const oldAudio = bgmCurrentAudio;
+    const oldStartVol = oldAudio ? oldAudio.volume : 0;
+    const nextAudio = new Audio(ASSETS[key]);
+    nextAudio.loop = true;
+    nextAudio.volume = 0;
+    bgmCurrentAudio = nextAudio;
+    bgmCurrentKey = key;
+    nextAudio.play().catch(() => {});
+    const steps = 16;
+    let step = 0;
+    bgmFadeTimer = setInterval(() => {
+      step++;
+      const t = Math.min(1, step / steps);
+      const tv = getBgmTargetVol();
+      try { nextAudio.volume = Math.max(0, Math.min(1, tv * t)); } catch {}
+      if (oldAudio) {
+        try { oldAudio.volume = Math.max(0, Math.min(1, oldStartVol * (1 - t))); } catch {}
+      }
+      if (t >= 1) {
+        clearInterval(bgmFadeTimer);
+        bgmFadeTimer = null;
+        if (oldAudio && oldAudio !== bgmCurrentAudio) {
+          try { oldAudio.pause(); oldAudio.currentTime = 0; } catch {}
+        }
+      }
+    }, 50);
+  }
+
+  function resumeBgmIfNeeded() {
+    if (!store.soundOn || !bgmDesiredKey) return;
+    if (bgmCurrentAudio && bgmCurrentKey === bgmDesiredKey) {
+      if (bgmCurrentAudio.paused) {
+        try { bgmCurrentAudio.volume = getBgmTargetVol(); } catch {}
+        bgmCurrentAudio.play().catch(() => {});
+      }
+    } else {
+      playBgm(bgmDesiredKey);
+    }
+  }
 
   function ensureAudio() {
     try {
@@ -1360,8 +1460,12 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       }
       if (audioCtx.state === "suspended") audioCtx.resume();
       startRainAmbience();
+      resumeBgmIfNeeded();
       return audioCtx;
-    } catch (e) { return null; }
+    } catch (e) {
+      resumeBgmIfNeeded();
+      return null;
+    }
   }
 
   function startRainAmbience() {
@@ -1383,10 +1487,25 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   }
 
   function syncAudioMute() {
-    if (!audioCtx || !masterGain) return;
-    const now = audioCtx.currentTime;
-    masterGain.gain.setTargetAtTime(store.soundOn ? 0.85 : 0, now, 0.04);
-    if (rainGain) rainGain.gain.setTargetAtTime(store.soundOn ? 0.028 : 0, now, 0.08);
+    if (audioCtx && masterGain) {
+      const now = audioCtx.currentTime;
+      masterGain.gain.setTargetAtTime(store.soundOn ? 0.85 : 0, now, 0.04);
+      if (rainGain) rainGain.gain.setTargetAtTime(store.soundOn ? 0.028 : 0, now, 0.08);
+    }
+    if (!store.soundOn) {
+      if (bgmFadeTimer) { clearInterval(bgmFadeTimer); bgmFadeTimer = null; }
+      if (bgmDuckTimer) { clearInterval(bgmDuckTimer); bgmDuckTimer = null; }
+      if (bgmCurrentAudio) {
+        try { bgmCurrentAudio.volume = 0; bgmCurrentAudio.pause(); } catch {}
+      }
+      if (activeVoiceAudio) {
+        try { activeVoiceAudio.pause(); } catch {}
+        activeVoiceAudio = null;
+      }
+      bgmDucked = false;
+    } else {
+      resumeBgmIfNeeded();
+    }
   }
 
   function playNoiseBurst(dur, f1, f2, q, vol, type) {
@@ -1580,9 +1699,22 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (ASSETS && ASSETS[voiceKey]) {
       try {
         if (activeVoiceAudio) { activeVoiceAudio.pause(); activeVoiceAudio = null; }
-        activeVoiceAudio = new Audio(ASSETS[voiceKey]);
-        activeVoiceAudio.play().catch(() => {});
-      } catch {}
+        const audio = new Audio(ASSETS[voiceKey]);
+        activeVoiceAudio = audio;
+        const restoreBgm = () => {
+          if (activeVoiceAudio === audio) {
+            activeVoiceAudio = null;
+            setBgmDuck(false);
+          }
+        };
+        audio.addEventListener("ended", restoreBgm, { once: true });
+        audio.addEventListener("pause", restoreBgm, { once: true });
+        audio.addEventListener("error", restoreBgm, { once: true });
+        setBgmDuck(true);
+        audio.play().catch(restoreBgm);
+      } catch {
+        setBgmDuck(false);
+      }
     }
   }
 
@@ -2558,6 +2690,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     cleanPreEquipped();
     refillTable();
     setBg(getExploreBg(r));
+    playBgm(r.bossSpawned || r.pagesCleared >= 16 ? "bgm_explore_late" : "bgm_explore_early");
     switchScreen("screen-explore");
     renderExplore();
   }
@@ -3329,6 +3462,9 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const ev = DATA.events[eventId];
     if (!ev) { if (onAfterEvent) onAfterEvent(); else enterExplore(); return; }
     if (ev.bg) setBg(ev.bg);
+    if (eventId === "evt_secret_gate_mercy" || eventId === "evt_secret_gate_demon") {
+      playBgm("bgm_explore_late");
+    }
     openModal(
       '<h3 class="modal-title">' + ev.title + '</h3>' +
       '<img class="dialogue-art" src="' + (ASSETS[ev.art] || ASSETS.bg_02_temple_hall) + '" alt="' + ev.speaker + '" />' +
@@ -3511,6 +3647,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (baseEnemy.bg) setBg(baseEnemy.bg);
     else if (baseEnemy.isBoss) setBg("bg_03_boss_shrine");
     else if (enemyId === "fox") setBg("bg_06_fox_boudoir");
+    playBgm("bgm_combat");
     switchScreen("screen-combat");
     renderCombat();
 
@@ -5180,6 +5317,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   // --- Title Screen ---
   function renderTitle() {
     setBg("bg_01_temple_gate");
+    playBgm("bgm_explore_early");
     document.getElementById("title-hero-img").src = ASSETS.char_scholar;
     const contBtn = document.getElementById("btn-continue");
     contBtn.style.display = (store.run && store.run.active) ? "block" : "none";
