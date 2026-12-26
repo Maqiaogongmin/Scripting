@@ -1,4 +1,4 @@
-// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.6.6
+// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.6.7
 
 export function buildGameHtml(params: {
   assets: Record<string, string>
@@ -1078,7 +1078,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   <section id="screen-title" class="screen active">
     <button id="btn-sound-t" class="icon-btn title-sound-btn" aria-label="声音开关">🔊</button>
     <div class="title-header">
-      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.6.6</div>
+      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.6.7</div>
       <h1 class="title-main">青灯考途</h1>
       <div class="title-sub">第一章 · 暮雨兰若（三幕 24 遭遇 · 含隐藏地宫）</div>
     </div>
@@ -2856,7 +2856,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       deck.push({ uid: nextUid(), id: "wangnian", star: 1 });
     }
     const initHp = p.initHp + (hasTalent("t_hp") ? 6 : 0);
-    const initCoins = p.initCoins + (hasTalent("t_coin") ? 18 : 0);
+    const initCoins = p.initCoins + (hasTalent("t_coin") ? 12 : 0);
     const initSlots = Math.min(4, p.initEquipSlots + (hasTalent("t_slot") ? 1 : 0));
     const starterEq = deck.find(c => CARD_MAP[c.id].type === "equip");
     const preEquipped = starterEq ? [starterEq.uid] : [];
@@ -3239,7 +3239,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const r = store.run;
     let upgradeCount = 0;
     let tab = "upgrade"; // "upgrade" | "burn"
-    const tierMult = (r.tier || 0) >= 3 ? 1.15 : 1;
+    const tierMult = (r.tier || 0) >= 3 ? 1.15 : ((r.tier || 0) === 2 ? 1.10 : 1);
 
     function getUpgradeCost(nextStar) {
       if (upgradeCount === 0) return 0;
@@ -3411,8 +3411,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     let shopBlessings = [];
     let shopConsumables = [];
 
-    const tierSurcharge = (r.tier || 0) >= 3 ? 1.15 : 1;
-    const discount = (hasBlessing("shang_dan_ling") ? 0.75 : 1) * (hasTalent("t_shop") ? 0.8 : 1) * tierSurcharge;
+    const tierSurcharge = (r.tier || 0) >= 3 ? 1.15 : ((r.tier || 0) === 2 ? 1.10 : 1);
+    const discount = (hasBlessing("shang_dan_ling") ? 0.75 : 1) * (hasTalent("t_shop") ? 0.85 : 1) * tierSurcharge;
     const calcPrice = p => Math.max(6, Math.round(p * discount));
 
     function getRefreshCost() {
@@ -3573,7 +3573,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     unlockCodexNode("node_spring");
     const r = store.run;
     const isFull = r.hp >= r.maxHp;
-    const healMult = (r.tier || 0) >= 1 ? 0.85 : 1;
+    const healMult = (r.tier || 0) >= 3 ? 0.75 : ((r.tier || 0) === 2 ? 0.80 : ((r.tier || 0) === 1 ? 0.85 : 1));
     const healAmt = Math.ceil(r.maxHp * 0.45 * healMult);
     openModal(
       '<h3 class="modal-title">寒潭甘泉</h3>' +
@@ -3771,7 +3771,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
 
   function openRestNode() {
     const r = store.run;
-    const healMult = (r.tier || 0) >= 1 ? 0.85 : 1;
+    const healMult = (r.tier || 0) >= 3 ? 0.75 : ((r.tier || 0) === 2 ? 0.80 : ((r.tier || 0) === 1 ? 0.85 : 1));
     const healAmt = Math.ceil(r.maxHp * 0.35 * healMult);
     openModal(
       '<h3 class="modal-title">檐下休整</h3>' +
@@ -3981,11 +3981,22 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     unlockCodexEnemy(enemyId);
 
     const tier = r.tier || 0;
-    const hpMult = tier === 1 ? 1.15 : (tier === 2 ? 1.25 : (tier >= 3 ? 1.35 : 1));
-    const atkBonus = tier === 1 ? 1 : (tier === 2 ? 2 : (tier >= 3 ? 3 : 0));
-    const chargeBonus = tier === 1 ? 1 : (tier === 2 ? 2 : (tier >= 3 ? 4 : 0));
+    const actIdx = Math.max(0, Math.min(2, (r.act || 1) - 1));
+    const hpTable = [
+      [1.00, 1.00, 1.00],
+      [1.18, 1.26, 1.34],
+      [1.28, 1.38, 1.48],
+      [1.38, 1.50, 1.62]
+    ];
+    const hpMult = hpTable[Math.min(3, tier)][actIdx];
+    const isHard = !!(baseEnemy.isBoss || baseEnemy.isElite);
+    const atkBonus = tier === 1 ? (isHard ? 2 : 1) : (tier === 2 ? (isHard ? 3 : 2) : (tier >= 3 ? (isHard ? 4 : 3) : 0));
+    const chargeBonus = tier === 1 ? 2 : (tier === 2 ? 3 : (tier >= 3 ? 4 : 0));
+    const tierArmor = baseEnemy.isBoss
+      ? (tier === 1 ? 8 : (tier === 2 ? 12 : (tier >= 3 ? 16 : 0)))
+      : (baseEnemy.isElite ? (tier === 1 ? 6 : (tier === 2 ? 8 : (tier >= 3 ? 10 : 0))) : 0);
     const scaledHp = Math.round(baseEnemy.hp * hpMult);
-    const initArmor = (baseEnemy.initArmor || 0) + (tier >= 3 && baseEnemy.isBoss ? 10 : 0);
+    const initArmor = (baseEnemy.initArmor || 0) + tierArmor;
 
     const preSet = new Set(r.preEquipped || []);
     const equips = [];
