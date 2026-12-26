@@ -9,7 +9,7 @@ export const GAME_CLASSES = {
     "name": "儒生",
     "title": "儒生 · 沈青崖",
     "archetypeLine": "文房器物 / 浩然叠甲 / 狂笔破绽",
-    "desc": "攻防均衡的书生基准职业，擅以器物铺场、浩然叠甲与破绽爆发克敌。",
+    "desc": "攻防均衡的书生基准职业，每场战斗首回合额外 +1 行动力，擅以器物铺场、浩然叠甲与破绽爆发克敌。",
     "art": "char_scholar",
     "hurtArt": "char_scholar_hurt",
     "badgeArt": "card_brush",
@@ -19,7 +19,7 @@ export const GAME_CLASSES = {
     "initMana": 0,
     "initDraw": 3,
     "initMaxHand": 6,
-    "initEquipSlots": 1,
+    "initEquipSlots": 2,
     "initPouchSlots": 3,
     "initCoins": 22,
     "skillName": "温故知新",
@@ -61,7 +61,7 @@ export const GAME_CLASSES = {
     "hurtArt": "char_jiansheng_hurt",
     "badgeArt": "icon_class_jiansheng",
     "themeColor": "#79e5b9",
-    "initHp": 34,
+    "initHp": 30,
     "initAp": 2,
     "initMana": 0,
     "initDraw": 3,
@@ -156,7 +156,7 @@ export const GAME_CLASSES = {
     "themeColor": "#c39bff",
     "initHp": 36,
     "initAp": 1,
-    "initMana": 8,
+    "initMana": 6,
     "initDraw": 3,
     "initMaxHand": 7,
     "initEquipSlots": 1,
@@ -232,18 +232,18 @@ export const NEW_CLASS_CARDS = [
     ],
     "values": [
       1,
-      2,
+      1,
       2
     ],
     "price": 14,
-    "descTemplate": "获得 {v} 层「闪避」（抵挡下次攻击），并获得 {s} 点护甲。",
+    "descTemplate": "获得 {v} 层「闪避」（抵挡下次非蓄力攻击最多 8 伤），并获得 {s} 点护甲。",
     "effectKey": "gain_dodge_armor",
     "archetype": "dodge",
     "starter": true,
     "secondary": [
+      2,
       4,
-      6,
-      8
+      6
     ]
   },
   {
@@ -592,15 +592,20 @@ export const NEW_CLASS_CARDS = [
     "cost": [
       1,
       1,
-      0
+      1
     ],
     "values": [
       1,
       1,
+      1
+    ],
+    "secondary": [
+      0,
+      0,
       2
     ],
     "price": 24,
-    "descTemplate": "装备：每回合开始时获得 {v} 层「闪避」。",
+    "descTemplate": "装备：每回合开始时获得 {v} 层「闪避」{s_turn_arm}。",
     "effectKey": "equip_turn_dodge",
     "archetype": "dodge",
     "unlockable": true
@@ -862,11 +867,11 @@ export const NEW_CLASS_CARDS = [
     ],
     "values": [
       1,
-      1,
+      2,
       2
     ],
     "price": 24,
-    "descTemplate": "装备：每回合开始将 {v} 张 0 费「暗镖」（2 伤 +2 流血，移除）置入手牌。",
+    "descTemplate": "装备：每回合开始将 {v} 张 0 费「暗镖」（4 伤 +2 流血，移除）置入手牌。",
     "effectKey": "equip_gen_dart",
     "archetype": "bleed",
     "unlockable": true
@@ -1371,7 +1376,7 @@ export const NEW_CLASS_CARDS = [
       7
     ],
     "price": 22,
-    "descTemplate": "获得 {v} 点灵气；本场战斗每回合开始额外获得 {s} 点灵气。（移除）",
+    "descTemplate": "获得 {v} 点灵气并抽 1 张牌；本场战斗每回合开始额外获得 {s} 点灵气。（移除）",
     "effectKey": "gain_mana_perm_regen",
     "archetype": "storm",
     "unlockable": true,
@@ -1533,9 +1538,9 @@ export const NEW_CLASS_CARDS = [
       5
     ],
     "values": [
+      2,
       3,
-      4,
-      6
+      4
     ],
     "price": 24,
     "descTemplate": "施加 {s} 层「灼烧」，随后敌方每有 1 层灼烧造成 {v} 点穿刺伤害。",
@@ -2045,13 +2050,14 @@ export const NEW_CLASS_CARDS = [
       2
     ],
     "price": 26,
-    "descTemplate": "立刻触发手牌中所有「药剂」牌的效果 {v} 次（不消耗药剂），并抽 {s} 张牌。",
+    "descTemplate": "立刻触发手牌中所有「药剂」牌的效果 {v} 次（不消耗药剂），并抽 {s} 张牌。（移除）",
     "effectKey": "trigger_hand_potions",
     "archetype": "brew",
     "unlockable": true,
+    "removeOnPlay": true,
     "secondary": [
       1,
-      2,
+      1,
       2
     ]
   },
@@ -2204,7 +2210,7 @@ export const NEW_CLASS_CARDS = [
     ],
     "values": [
       2,
-      3,
+      2,
       3
     ],
     "price": 20,
@@ -2213,9 +2219,9 @@ export const NEW_CLASS_CARDS = [
     "archetype": "brew",
     "unlockable": true,
     "secondary": [
+      1,
       2,
-      3,
-      4
+      2
     ]
   },
   {
@@ -2340,20 +2346,22 @@ export const NEW_CLASS_CARDS = [
     "art": "card_ds_plague",
     "maxStar": 3,
     "cost": [
+      6,
       5,
-      5,
-      4
+      5
     ],
     "values": [
+      4,
       6,
-      9,
-      13
+      9
     ],
     "price": 24,
-    "descTemplate": "药剂：施加 {v} 层「墨毒」，并立刻结算 {s} 次墨毒伤害。",
+    "descTemplate": "药剂：施加 {v} 层「墨毒」，并立刻结算 {s} 次墨毒伤害。{s_keep3}",
     "effectKey": "potion_poison_proc",
     "archetype": "poison",
     "unlockable": true,
+    "removeOnPlay": true,
+    "keepAtStar3": true,
     "secondary": [
       1,
       1,
@@ -2377,15 +2385,16 @@ export const NEW_CLASS_CARDS = [
       1
     ],
     "values": [
+      1,
       2,
-      2,
-      3
+      2
     ],
     "price": 26,
-    "descTemplate": "立刻结算敌方「墨毒」伤害 {v} 次，且本次结算不衰减层数。",
+    "descTemplate": "立刻结算敌方「墨毒」伤害 {v} 次，且本次结算不衰减层数。（移除）",
     "effectKey": "proc_poison_no_decay",
     "archetype": "poison",
-    "unlockable": true
+    "unlockable": true,
+    "removeOnPlay": true
   },
   {
     "id": "ds_yuanshi_peifang",
@@ -2426,9 +2435,9 @@ export const NEW_CLASS_CARDS = [
       0
     ],
     "values": [
-      5,
-      8,
-      12
+      4,
+      6,
+      9
     ],
     "price": 22,
     "descTemplate": "反制：敌方下次攻击伤害减半，获得 {s} 点护甲并施加 {v} 层「墨毒」。",
@@ -2436,9 +2445,9 @@ export const NEW_CLASS_CARDS = [
     "archetype": "poison",
     "unlockable": true,
     "secondary": [
-      6,
-      9,
-      13
+      5,
+      8,
+      11
     ]
   },
   {
@@ -2709,9 +2718,9 @@ export const NEW_CLASS_CARDS = [
       0
     ],
     "values": [
-      2,
-      2,
-      2
+      4,
+      4,
+      4
     ],
     "secondary": [
       2,
@@ -2767,7 +2776,7 @@ export const NEW_CLASS_BLESSINGS = [
     "name": "见血封喉",
     "classId": "jiansheng",
     "art": "bl_js_bleed",
-    "desc": "敌方身上的「流血」层数在回合结束时不会衰减。",
+    "desc": "敌方身上的「流血」层数在回合结束时仅衰减 1 层（而非减半）。",
     "price": 36,
     "source": "shop"
   },
@@ -2867,7 +2876,7 @@ export const NEW_CLASS_BLESSINGS = [
     "name": "禁咒残篇",
     "classId": "fusheng",
     "art": "bl_fs_demon",
-    "desc": "所有符咒牌伤害 +4；代价：牌库塞入 1 张永久「妄念」。",
+    "desc": "所有符咒牌伤害 +2；代价：牌库塞入 1 张永久「妄念」。",
     "price": 0,
     "source": "demon",
     "downside": "牌库 +1 妄念"
@@ -2922,7 +2931,7 @@ export const NEW_CLASS_BLESSINGS = [
     "name": "噬魂药经",
     "classId": "dansheng",
     "art": "bl_ds_leech",
-    "desc": "敌方每次因「墨毒」或「灼烧」失去生命时，你回复 1 点生命（每回合上限 6）。",
+    "desc": "敌方每次因「墨毒」或「灼烧」失去生命时，你回复 1 点生命（每回合上限 3）。",
     "price": 36,
     "source": "shop"
   },
@@ -2940,7 +2949,7 @@ export const NEW_CLASS_BLESSINGS = [
     "name": "放血炼丹",
     "classId": "dansheng",
     "art": "bl_ds_demon",
-    "desc": "每回合开始获得 4 点灵气且所有药剂效果 +2；代价：每战开局失去 5 点生命。",
+    "desc": "每回合开始获得 2 点灵气且所有药剂效果 +1；代价：每战开局失去 5 点生命。",
     "price": 0,
     "source": "demon",
     "downside": "每战开局 -5 生命"

@@ -1106,7 +1106,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   <section id="screen-title" class="screen active">
     <button id="btn-sound-t" class="icon-btn title-sound-btn" aria-label="声音开关">🔊</button>
     <div class="title-header">
-      <div class="title-badge">聊斋志异 · 四职业构筑 v0.7.1</div>
+      <div class="title-badge">聊斋志异 · 四职业构筑 v0.7.2</div>
       <h1 class="title-main">青灯考途</h1>
       <div class="title-sub">第一章 · 暮雨兰若（三幕 24 遭遇 · 含隐藏地宫）</div>
     </div>
@@ -2372,7 +2372,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     "仁心": "善念与克制的积累。仁心 ≥ 5 自动觉醒机缘「残破莲灯」；击败无相老僧时仁心 ≥ 5 且不低于执念，将开启隐藏地宫「墨骨文魁」与仁心真结局。",
     "执念": "果决与禁忌交易的积累。击败无相老僧时执念 ≥ 4 且高于仁心，将开启隐藏地宫「九尾赤魅」与执念真结局。",
     "灵气": "符生与丹生施放符咒、药剂所消耗的灵力。每回合开始自动恢复至灵气上限（溢出部分保留）。",
-    "闪避": "抵挡敌方下一次攻击伤害（消耗 1 层），并触发相关闪避器物与机缘。回合开始最多留存 2 层。",
+    "闪避": "抵挡敌方下一次非蓄力攻击最多 8 点伤害（消耗 1 层，溢出部分由护甲或生命承受），并触发相关闪避器物与机缘；无法躲避敌方「蓄力」重击。回合开始最多留存 2 层。",
     "流血": "敌方每次受到攻击伤害时，额外受到等同当前流血层数的穿刺伤害；敌方回合结束时层数减半。",
     "灼烧": "敌方回合结束时受到等同当前灼烧层数（受赤焰铜灯加成）的穿刺伤害，随后层数 -1。",
     "寒冷": "使敌方本回合每次攻击伤害降低等同寒冷层数（最低 1 点），敌方回合结束时清空。",
@@ -2857,7 +2857,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   }
 
   function calcSpellDmg(base) {
-    let d = base + getEquipFireBonus() + (hasBlessing("bl_fs_demon_codex") ? 4 : 0);
+    let d = base + getEquipFireBonus() + (hasBlessing("bl_fs_demon_codex") ? 2 : 0);
     if (combat && combat.enemyChill > 0 && hasBlessing("bl_fs_frost_crown")) {
       d = Math.ceil(d * 1.25);
     }
@@ -2865,7 +2865,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   }
 
   function getPotionBonus(inst) {
-    return (inst && inst.potionBonus ? inst.potionBonus : 0) + (hasBlessing("bl_ds_blood_sacrifice") ? 2 : 0);
+    return (inst && inst.potionBonus ? inst.potionBonus : 0) + (hasBlessing("bl_ds_blood_sacrifice") ? 1 : 0);
   }
 
   function randomTempPotionCard() {
@@ -3571,6 +3571,44 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     renderList();
   }
 
+  function openCopyDeskNode() {
+    unlockCodexNode("node_copy_desk");
+    const r = store.run;
+    const copyable = r.deck.filter(c => CARD_MAP[c.id] && CARD_MAP[c.id].type !== "curse");
+    if (copyable.length === 0) {
+      showToast("暂无可拓印的卡牌");
+      enterExplore();
+      return;
+    }
+    openModal(
+      '<h3 class="modal-title">拓碑抄经案 · 拓印秘卷</h3>' +
+      '<img class="dialogue-art" src="' + ASSETS.node_copy_desk + '" alt="拓碑抄经案" />' +
+      '<p class="modal-sub">择一张非诅咒牌，连同其当前星级完整拓印一份收入牌库（长按可查看详情）：</p>' +
+      '<div class="deck-grid">' +
+        copyable.map(inst => renderCardHtml(inst, {
+          upgradeRibbon: "拓印 " + (inst.star > 1 ? "★".repeat(inst.star) : "1★"),
+          dataAttr: 'data-copy-uid="' + inst.uid + '"'
+        })).join("") +
+      '</div>' +
+      '<button class="btn btn-ghost" id="btn-cancel-copy">收笔离去</button>'
+    );
+    document.querySelectorAll("[data-copy-uid]").forEach(el => {
+      const target = copyable.find(c => c.uid === el.getAttribute("data-copy-uid"));
+      if (target) bindLongPress(el, () => openCardInspect(target, { liveCombat: false }));
+      el.onclick = () => {
+        if (!target) return;
+        const star = target.star || 1;
+        addCardToDeck(target.id, star);
+        playSfx("levelup");
+        showToast("已拓印「" + CARD_MAP[target.id].name + "」" + (star > 1 ? "★".repeat(star) : "") + "！");
+        persistState();
+        closeModal();
+        enterExplore();
+      };
+    });
+    document.getElementById("btn-cancel-copy").onclick = () => { closeModal(); enterExplore(); };
+  }
+
   function openShopNode() {
     unlockCodexNode("node_peddler");
     const r = store.run;
@@ -3877,7 +3915,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         if (idx < 0) return;
         const old = r.deck[idx];
         const keepStar = old.star || 1;
-        const picks = shuffle(DATA.cards.filter(c => c.unlockable && c.id !== old.id)).slice(0, 3);
+        const picks = shuffle(DATA.cards.filter(c => c.unlockable && c.id !== old.id && cardMatchesClass(c, getRunClassId()))).slice(0, 3);
         openModal(
           '<h3 class="modal-title">择一秘卷置换（继承 ' + keepStar + '★）</h3>' +
           '<p class="modal-sub">将「' + CARD_MAP[old.id].name + '」置换为以下任意一张：</p>' +
@@ -4164,7 +4202,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const chargeBonus = tier === 1 ? 2 : (tier === 2 ? 3 : (tier >= 3 ? 4 : 0));
     const tierArmor = baseEnemy.isBoss
       ? (tier === 1 ? 8 : (tier === 2 ? 12 : (tier >= 3 ? 16 : 0)))
-      : (baseEnemy.isElite ? (tier === 1 ? 6 : (tier === 2 ? 8 : (tier >= 3 ? 10 : 0))) : 0);
+      : (baseEnemy.isElite ? (tier === 1 ? 4 : (tier === 2 ? 6 : (tier >= 3 ? 8 : 0))) : 0);
     const scaledHp = Math.round(baseEnemy.hp * hpMult);
     const initArmor = (baseEnemy.initArmor || 0) + tierArmor;
 
@@ -4566,6 +4604,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
           floatPop("🎯 暗镖 +" + v, "#ffd480", "player");
         } else if (def.effectKey === "equip_turn_dodge") {
           gainPlayerDodge(v);
+          if (s > 0) gainPlayerArmor(s);
         } else if (def.effectKey === "equip_turn_chill") {
           applyEnemyChill(v);
         } else if (def.effectKey === "equip_turn_draw_mana") {
@@ -4618,6 +4657,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     }
 
     let baseAp = r.maxAp
+      + (combat.turn === 1 && getRunClassId() === "rusheng" ? 1 : 0)
       + (hasBlessing("canpo_liandeng") ? 1 : 0)
       + (hasBlessing("xie_shen_qi") ? 1 : 0)
       + (hasBlessing("bl_js_blood_oath") ? 1 : 0)
@@ -4636,7 +4676,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         combat.mana += Math.ceil((r.maxMana || 0) * 0.5);
       }
       if (hasBlessing("bl_fs_mana_crystal")) combat.mana += 2;
-      if (hasBlessing("bl_ds_blood_sacrifice")) combat.mana += 4;
+      if (hasBlessing("bl_ds_blood_sacrifice")) combat.mana += 2;
       if (combat.permManaRegen > 0) combat.mana += combat.permManaRegen;
     }
 
@@ -4765,7 +4805,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const col = (opts && opts.isPoison) ? "#8ff2b2" : ((opts && opts.isBleed) ? "#ff8da0" : (pierce ? "#ffad66" : "#ff8573"));
     floatPop(icon + "-" + dmg, col, "enemy");
 
-    if (opts && (opts.isPoison || opts.isBurn) && rem > 0 && hasBlessing("bl_ds_vampire_tome") && combat.vampireHealThisTurn < 6) {
+    if (opts && (opts.isPoison || opts.isBurn) && rem > 0 && hasBlessing("bl_ds_vampire_tome") && combat.vampireHealThisTurn < 3) {
       combat.vampireHealThisTurn++;
       store.run.hp = Math.min(store.run.maxHp, store.run.hp + 1);
       floatPop("🩸 噬魂 +1血", "#93f0ca", "player");
@@ -5362,6 +5402,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     } else if (def.effectKey === "gain_mana_perm_regen") {
       gainPlayerMana(v);
       combat.permManaRegen = (combat.permManaRegen || 0) + s;
+      drawCards(1);
       floatPop("💧 每回+" + s + "灵气", "#8cd8ff", "player");
     } else if (def.effectKey === "draw_gain_mana") {
       drawCards(v);
@@ -5749,7 +5790,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
           if (wrap) { wrap.classList.remove("lunge"); void wrap.offsetWidth; wrap.classList.add("lunge"); }
         };
 
-        const applyHit = async (rawDmg) => {
+        const applyHit = async (rawDmg, isCharge) => {
           triggerEnemyLunge();
           await wait(140);
           if (!combat || combat.id !== cid) return;
@@ -5808,12 +5849,13 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
             renderCombat();
           }
 
-          if (combat.playerDodge > 0 && dmg > 0) {
+          if (!isCharge && combat.playerDodge > 0 && dmg > 0) {
             combat.playerDodge--;
-            dmg = 0;
+            const dodged = Math.min(8, dmg);
+            dmg -= dodged;
             playSfx("dodge");
             spawnRingVfx(document.getElementById("player-bar"), "#a8ecff");
-            floatPop("💨 闪避成功！", "#c8f5ff", "player");
+            floatPop(dmg === 0 ? "💨 闪避成功！" : ("💨 闪避抵挡 " + dodged), "#c8f5ff", "player");
             if (hasBlessing("bl_js_phantom_step")) {
               combat.nextTurnBonusDraw = (combat.nextTurnBonusDraw || 0) + 1;
             }
@@ -5833,7 +5875,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
               });
             }
             renderCombat();
-            return;
+            if (dmg <= 0) return;
           }
 
           if (!firstHitUsed && hasBlessing("qingtong_ling")) {
@@ -5875,11 +5917,11 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         };
 
         if (intent.type === "attack" || intent.type === "charge") {
-          await applyHit(intent.value);
+          await applyHit(intent.value, intent.type === "charge");
         } else if (intent.type === "multi_attack") {
           const hits = intent.hits || 2;
           for (let i = 0; i < hits; i++) {
-            await applyHit(intent.value);
+            await applyHit(intent.value, false);
             if (!combat || combat.id !== cid) return;
             if (r.hp <= 0 || combat.enemyHp <= 0) break;
             if (i < hits - 1) { await wait(280); if (!combat || combat.id !== cid) return; }
@@ -5927,8 +5969,10 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       renderCombat();
     }
 
-    if (combat.enemyBleed > 0 && !hasBlessing("bl_js_keen_edge")) {
-      combat.enemyBleed = Math.floor(combat.enemyBleed / 2);
+    if (combat.enemyBleed > 0) {
+      combat.enemyBleed = hasBlessing("bl_js_keen_edge")
+        ? Math.max(0, combat.enemyBleed - 1)
+        : Math.floor(combat.enemyBleed / 2);
     }
 
     if (combat.enemyChill > 0) {
@@ -6179,7 +6223,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (blChip) {
       blChip.onclick = () => openInfoInspect({
         icon: "🩸", title: "流血（当前 " + combat.enemyBleed + " 层）",
-        badges: ["受攻击额外 -" + combat.enemyBleed + " 穿刺", hasBlessing("bl_js_keen_edge") ? "见血封喉：不衰减" : "敌回合末减半"],
+        badges: ["受攻击额外 -" + combat.enemyBleed + " 穿刺", hasBlessing("bl_js_keen_edge") ? "见血封喉：每回合仅 -1" : "敌回合末减半"],
         body: GLOSSARY["流血"], keywords: ["穿刺"]
       });
     }
@@ -6395,7 +6439,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         dodgeEl.textContent = "💨 " + combat.playerDodge;
         dodgeEl.onclick = () => openInfoInspect({
           icon: "💨", title: "闪避（当前 " + combat.playerDodge + " 层）",
-          badges: ["抵挡下次攻击", "回合初最多留存 2 层"],
+          badges: ["非蓄力单次最多抵挡 8 伤", "不可躲避蓄力重击", "回合初最多留存 2 层"],
           body: GLOSSARY["闪避"]
         });
       } else {
