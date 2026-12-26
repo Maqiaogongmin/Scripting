@@ -9,7 +9,7 @@ export const GAME_CLASSES = {
     "name": "儒生",
     "title": "儒生 · 沈青崖",
     "archetypeLine": "文房器物 / 浩然叠甲 / 狂笔破绽",
-    "desc": "攻防均衡的书生基准职业，每场战斗首回合额外 +1 行动力，擅以器物铺场、浩然叠甲与破绽爆发克敌。",
+    "desc": "攻防兼备的赶考书生，首回合额外 +1 行动力，擅以文房器物、浩然叠甲与破绽爆发克敌。",
     "art": "char_scholar",
     "hurtArt": "char_scholar_hurt",
     "badgeArt": "card_brush",
@@ -149,7 +149,7 @@ export const GAME_CLASSES = {
     "name": "丹生",
     "title": "丹生 · 沈青崖",
     "archetypeLine": "炼丹调合 / 剧毒腐蚀 / 血祭暗影",
-    "desc": "融百草药理与幽冥血炼于一炉，擅药剂调合、剧毒叠加与战内生命上限爆发。",
+    "desc": "融百草药理与幽冥血炼于一炉，擅药剂调合、剧毒蚀骨与气血淬炼。",
     "art": "char_dansheng",
     "hurtArt": "char_dansheng_hurt",
     "badgeArt": "icon_class_dansheng",
@@ -2741,7 +2741,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "jiansheng",
     "art": "bl_js_cat",
     "desc": "每场战斗第 1 回合额外获得 2 点行动力。",
-    "price": 34,
+    "price": 36,
     "source": "shop"
   },
   {
@@ -2759,7 +2759,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "jiansheng",
     "art": "bl_js_train",
     "desc": "你每次造成攻击伤害，伤害额外 +1（多段攻击每段均生效）。",
-    "price": 34,
+    "price": 36,
     "source": "shop"
   },
   {
@@ -2768,7 +2768,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "jiansheng",
     "art": "bl_js_phantom",
     "desc": "每当你成功「闪避」攻击时，下回合开始额外抽 1 张牌。",
-    "price": 34,
+    "price": 36,
     "source": "mercy"
   },
   {
@@ -2777,7 +2777,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "jiansheng",
     "art": "bl_js_bleed",
     "desc": "敌方身上的「流血」层数在回合结束时仅衰减 1 层（而非减半）。",
-    "price": 36,
+    "price": 42,
     "source": "shop"
   },
   {
@@ -2785,7 +2785,7 @@ export const NEW_CLASS_BLESSINGS = [
     "name": "锦囊生财",
     "classId": "jiansheng",
     "art": "bl_js_gold",
-    "desc": "每次战斗胜利额外获得 10 盘缠，且货郎删牌享 7 折。",
+    "desc": "每次战斗胜利额外获得 10 盘缠，且焚稿/荒井删牌享 7 折。",
     "price": 30,
     "source": "shop"
   },
@@ -2795,7 +2795,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "jiansheng",
     "art": "bl_js_gourd",
     "desc": "战斗技能「迅捷身法」冷却回合 -1（最低 2 回合）。",
-    "price": 36,
+    "price": 42,
     "source": "mercy"
   },
   {
@@ -2814,7 +2814,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "fusheng",
     "art": "bl_fs_cross",
     "desc": "每场战斗第 1 回合开始时，额外获得等同当前灵气上限 50% 的灵气。",
-    "price": 36,
+    "price": 42,
     "source": "shop"
   },
   {
@@ -2832,7 +2832,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "fusheng",
     "art": "bl_fs_trap",
     "desc": "所有已装备器物的触发效果（聚灵拂尘、玄冰玉符等）每回合首次触发 2 次。",
-    "price": 36,
+    "price": 42,
     "source": "mercy"
   },
   {
@@ -2850,7 +2850,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "fusheng",
     "art": "bl_fs_ember",
     "desc": "你每次施加「灼烧」时，额外多施加 2 层。",
-    "price": 34,
+    "price": 36,
     "source": "shop"
   },
   {
@@ -2859,7 +2859,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "fusheng",
     "art": "bl_fs_frost",
     "desc": "敌方带有「寒冷」时，受到的法术伤害额外 +25%。",
-    "price": 34,
+    "price": 36,
     "source": "mercy"
   },
   {
@@ -2868,7 +2868,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "fusheng",
     "art": "bl_fs_twin",
     "desc": "每回合打出的第 3 张符咒牌自动重复施放 1 次。",
-    "price": 36,
+    "price": 42,
     "source": "shop"
   },
   {
@@ -2887,7 +2887,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "dansheng",
     "art": "bl_ds_brew",
     "desc": "每场战斗前 2 回合打出的第 1 张「药剂」牌效果翻倍。",
-    "price": 36,
+    "price": 42,
     "source": "shop"
   },
   {
@@ -2896,7 +2896,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "dansheng",
     "art": "bl_ds_toxic",
     "desc": "每场战斗开始时，直接对敌方施加 4 层「墨毒」并回复 3 点生命。",
-    "price": 34,
+    "price": 36,
     "source": "shop"
   },
   {
@@ -2905,7 +2905,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "dansheng",
     "art": "bl_ds_throw",
     "desc": "每当你打出「药剂」牌时，对敌方额外造成 3 点穿刺伤害。",
-    "price": 36,
+    "price": 42,
     "source": "mercy"
   },
   {
@@ -2914,7 +2914,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "dansheng",
     "art": "bl_ds_butterfly",
     "desc": "每回合首次使用「药剂」牌后，回复 2 点灵气并抽 1 张牌。",
-    "price": 34,
+    "price": 36,
     "source": "mercy"
   },
   {
@@ -2932,7 +2932,7 @@ export const NEW_CLASS_BLESSINGS = [
     "classId": "dansheng",
     "art": "bl_ds_leech",
     "desc": "敌方每次因「墨毒」或「灼烧」失去生命时，你回复 1 点生命（每回合上限 3）。",
-    "price": 36,
+    "price": 42,
     "source": "shop"
   },
   {

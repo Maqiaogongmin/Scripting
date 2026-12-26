@@ -1106,9 +1106,9 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   <section id="screen-title" class="screen active">
     <button id="btn-sound-t" class="icon-btn title-sound-btn" aria-label="声音开关">🔊</button>
     <div class="title-header">
-      <div class="title-badge">聊斋志异 · 四职业构筑 v0.7.3</div>
+      <div class="title-badge">聊斋志异 · 青灯夜行</div>
       <h1 class="title-main">青灯考途</h1>
-      <div class="title-sub">第一章 · 暮雨兰若（三幕 24 遭遇 · 含隐藏地宫）</div>
+      <div class="title-sub">第一章 · 暮雨兰若</div>
     </div>
 
     <div id="class-strip" class="class-strip"></div>
@@ -1117,18 +1117,18 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       <div class="hero-info">
         <h3 id="title-hero-name">儒生 · 沈青崖</h3>
         <span id="title-hero-tag" class="hero-tag">文房器物 / 浩然叠甲 / 狂笔破绽</span>
-        <p id="title-hero-desc">赴京赶考误入兰若古刹。以文房四宝铺场、青灯破招打断蓄力、随身符囊化险为夷，揭开地宫真结局。</p>
+        <p id="title-hero-desc">赴京赶考误入兰若古刹。凭文房器物、青灯破招与随身符囊步步前行，勘破荒寺秘辛。</p>
       </div>
     </div>
 
     <div class="tier-strip">
       <div id="tier-pills" class="tier-pills"></div>
-      <div id="tier-desc" class="tier-desc">标准难度，完整体验第一章兰若古刹。</div>
+      <div id="tier-desc" class="tier-desc">常世难度，完整体验兰若古刹一程。</div>
     </div>
 
     <div class="title-actions">
       <button id="btn-continue" class="btn btn-primary" style="display:none;">继续上次考途</button>
-      <button id="btn-new-run" class="btn btn-primary">执灯启程（新局）</button>
+      <button id="btn-new-run" class="btn btn-primary">执灯启程</button>
       <div class="title-sub-actions">
         <button id="btn-talents" class="btn btn-ghost">✦ 青灯天赋</button>
         <button id="btn-codex" class="btn btn-ghost">📖 兰若志异录</button>
@@ -2369,8 +2369,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     "招魂纸钱": "诅咒牌：留在手牌期间，每张令我方攻击伤害 -2；耗 1 行动力打出可焚毁。",
     "行动力": "本回合出牌消耗的资源，每回合开始自动回复至上限。",
     "挑灯": "儒生战斗主动技（冷却 3 回合），立即施加 2 层破绽（受伤 +50%）。",
-    "仁心": "善念与克制的积累。仁心 ≥ 5 自动觉醒机缘「残破莲灯」；击败无相老僧时仁心 ≥ 5 且不低于执念，将开启隐藏地宫「墨骨文魁」与仁心真结局。",
-    "执念": "果决与禁忌交易的积累。击败无相老僧时执念 ≥ 4 且高于仁心，将开启隐藏地宫「九尾赤魅」与执念真结局。",
+    "仁心": "善念与克制的积累。仁心 ≥ 5 自动觉醒机缘「残破莲灯」；击败无相老僧时仁心 ≥ 5 且不低于执念，将叩开兰若地宫秘门，窥见仁心真结局。",
+    "执念": "果决与禁忌交易的积累。击败无相老僧时执念 ≥ 4 且高于仁心，将叩开红烛地宫秘门，窥见执念真结局。",
     "灵气": "符生与丹生施放符咒、药剂所消耗的灵力。每回合开始自动恢复至灵气上限（溢出部分保留）。",
     "闪避": "抵挡敌方下一次非蓄力攻击最多 8 点伤害（消耗 1 层，溢出部分由护甲或生命承受），并触发相关闪避器物与机缘；无法躲避敌方「蓄力」重击。回合开始最多留存 2 层。",
     "流血": "敌方每次受到攻击伤害时，额外受到等同当前流血层数的穿刺伤害；敌方回合结束时层数减半。",
@@ -3126,7 +3126,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     });
     if (zhiEl) zhiEl.onclick = () => openInfoInspect({
       icon: "🔥", title: "执念（当前 " + r.zhinian + "）",
-      badges: [r.zhinian >= 4 ? "已达隐藏地宫线（≥4）" : "执念 ≥ 4 开红烛地宫"],
+      badges: [r.zhinian >= 4 ? "红烛将燃（≥4）" : "执念 ≥ 4 触动地宫秘门"],
       body: GLOSSARY["执念"]
     });
   }
@@ -3168,7 +3168,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     cleanPreEquipped();
     refillTable();
     setBg(getExploreBg(r));
-    playBgm(r.bossSpawned || r.pagesCleared >= 16 ? "bgm_explore_late" : "bgm_explore_early");
+    playBgm(r.bossSpawned || r.pagesCleared >= 16 ? "bgm_explore_early" : "bgm_explore_late");
     switchScreen("screen-explore");
     renderExplore();
   }
@@ -3411,22 +3411,22 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const tierMult = (r.tier || 0) >= 3 ? 1.15 : ((r.tier || 0) === 2 ? 1.10 : 1);
 
     function getUpgradeCost(nextStar) {
-      if (upgradeCount === 0) return 0;
-      const paidIdx = upgradeCount - 1; // 0 for 2nd upgrade, 1 for 3rd...
-      const base = 15 + paidIdx * 10 + (nextStar >= 3 ? 6 : 0);
-      return Math.round(base * tierMult);
+      const starBase = nextStar >= 3 ? 30 : 15;
+      const voucher = upgradeCount === 0 ? 15 : 0;
+      const extraTax = upgradeCount >= 2 ? (upgradeCount - 1) * 5 : 0;
+      return Math.max(0, Math.round((starBase - voucher + extraTax) * tierMult));
     }
 
     function getBurnCost() {
       const n = r.burnCount || 0;
       const bagMult = hasBlessing("bl_js_treasure_bag") ? 0.7 : 1;
-      return Math.round((12 + n * 10) * tierMult * bagMult);
+      return Math.round((12 + n * 8) * tierMult * bagMult);
     }
 
     const renderList = () => {
       const upgradable = r.deck.filter(c => (c.star || 1) < CARD_MAP[c.id].maxStar);
       const burnCost = getBurnCost();
-      const canBurnMore = r.deck.length > 6;
+      const canBurnMore = r.deck.length > 5;
       const tabBar =
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">' +
           '<button class="btn ' + (tab === "upgrade" ? "btn-primary" : "btn-ghost") + '" id="btn-tab-up">📜 温书升星</button>' +
@@ -3437,7 +3437,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         const next12 = getUpgradeCost(2);
         const next23 = getUpgradeCost(3);
         const feeHint = upgradeCount === 0
-          ? "本次温书第 1 次升星 <strong>免费</strong>；后续可耗费盘缠多次精进（逐次涨价）"
+          ? "本次香案赠 <strong>15 铜钱抵扣</strong>：首升 2★ 免费，首升 3★ 补差 💰" + next23 + " · 盘缠 💰 " + r.coins
           : "本次已精进 " + upgradeCount + " 次 · 盘缠 💰 " + r.coins + " · 下次升 2★ 💰" + next12 + " / 升 3★ 💰" + next23;
 
         openModal(
@@ -3471,15 +3471,15 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         });
       } else {
         const burnHint = !canBurnMore
-          ? "当前牌库仅剩 " + r.deck.length + " 张，至少需保留 6 张牌，无法继续焚稿。"
-          : "盘缠 💰 " + r.coins + " · 本次焚稿永久移除 1 张牌需 💰" + burnCost + "（每焚 1 张 +10 铜钱，当前共 " + r.deck.length + " 张）";
+          ? "当前牌库仅剩 " + r.deck.length + " 张，至少需保留 5 张牌，无法继续焚稿。"
+          : "盘缠 💰 " + r.coins + " · 本次焚稿永久移除 1 张牌需 💰" + burnCost + "（当前共 " + r.deck.length + " 张）";
         openModal(
           '<h3 class="modal-title">破庙香案 · 焚稿删牌</h3>' +
           tabBar +
           '<p class="modal-sub">' + burnHint + '</p>' +
           '<div class="deck-grid">' +
             r.deck.map(inst => renderCardHtml(inst, {
-              upgradeRibbon: canBurnMore ? ("🔥 焚稿 💰" + burnCost) : "至少留6张",
+              upgradeRibbon: canBurnMore ? ("🔥 焚稿 💰" + burnCost) : "至少留5张",
               unplayable: !canBurnMore || r.coins < burnCost,
               dataAttr: 'data-burn-uid="' + inst.uid + '"'
             })).join("") +
@@ -3488,7 +3488,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         );
         document.querySelectorAll("[data-burn-uid]").forEach(el => {
           el.onclick = () => {
-            if (!canBurnMore) { showToast("牌库至少保留 6 张牌"); return; }
+            if (!canBurnMore) { showToast("牌库至少保留 5 张牌"); return; }
             if (r.coins < burnCost) { showToast("盘缠不足（需 💰" + burnCost + "）"); return; }
             const uid = el.getAttribute("data-burn-uid");
             const idx = r.deck.findIndex(c => c.uid === uid);
@@ -3615,6 +3615,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (!Array.isArray(r.pouch)) r.pouch = [];
     let freeRefreshUsed = false;
     let refreshCount = 0;
+    let slotBoughtHere = false;
     let shopCards = [];
     let shopBlessings = [];
     let shopConsumables = [];
@@ -3641,7 +3642,11 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
           return { item: it, bought: false, price: calcPrice(it.price || 18) };
         });
       const cardSlots = 4 - shopBlessings.length - shopConsumables.length;
-      shopCards = randomUnlockableCards(Math.max(2, cardSlots)).map(c => ({ card: c, bought: false, price: calcPrice(c.price) }));
+      shopCards = randomUnlockableCards(Math.max(2, cardSlots)).map(c => {
+        const isStar2 = (r.act || 1) >= 3 && (c.maxStar || 1) >= 2 && Math.random() < 0.35;
+        const baseP = isStar2 ? (c.price + 12) : c.price;
+        return { card: c, star: isStar2 ? 2 : 1, bought: false, price: calcPrice(baseP) };
+      });
     }
     rollStock();
 
@@ -3665,8 +3670,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         rows +=
           '<div class="shop-row">' +
             '<img src="' + ASSETS[c.art] + '" alt="' + c.name + '" />' +
-            '<div class="shop-info"><div class="n">' + c.name + '（' + TYPE_LABELS[c.type] + '）</div>' +
-            '<div class="d">' + formatCardDesc(c, 1, false) + '</div></div>' +
+            '<div class="shop-info"><div class="n">' + c.name + (item.star >= 2 ? ' ★★' : '') + '（' + TYPE_LABELS[c.type] + '）</div>' +
+            '<div class="d">' + formatCardDesc(c, item.star || 1, false) + '</div></div>' +
             '<button class="btn btn-sm ' + (item.bought ? "btn-ghost" : "btn-primary") + '" data-buy-card="' + i + '"' + (item.bought || r.coins < item.price ? " disabled" : "") + '>' +
               (item.bought ? "已购" : "💰 " + item.price) +
             '</button>' +
@@ -3684,8 +3689,9 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
             '</button>' +
           '</div>';
       });
-      if (!r.slotBought && r.equipSlots < 4) {
-        const slotPrice = calcPrice(38);
+      const slotBase = r.equipSlots <= 1 ? 28 : (r.equipSlots === 2 ? 38 : 48);
+      if (!slotBoughtHere && r.equipSlots < 4) {
+        const slotPrice = calcPrice(slotBase);
         rows +=
           '<div class="shop-row" style="border-color:rgba(90,182,147,0.5);">' +
             '<img src="' + ASSETS.card_paperweight + '" alt="扩容" />' +
@@ -3724,7 +3730,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
           if (!item.bought && r.coins >= item.price) {
             r.coins -= item.price;
             item.bought = true;
-            addCardToDeck(item.card.id, 1);
+            addCardToDeck(item.card.id, item.star || 1);
             playSfx("equip");
             showToast("购得「" + item.card.name + "」");
             renderShop();
@@ -3747,11 +3753,11 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       const buySlotBtn = document.getElementById("btn-buy-slot");
       if (buySlotBtn) {
         buySlotBtn.onclick = () => {
-          const slotPrice = calcPrice(38);
+          const slotPrice = calcPrice(slotBase);
           if (r.coins >= slotPrice && r.equipSlots < 4) {
             r.coins -= slotPrice; playSfx("coin");
             r.equipSlots++;
-            r.slotBought = true;
+            slotBoughtHere = true;
             persistState();
             playSfx("levelup");
             showToast("器物槽扩容至 " + r.equipSlots + " 格！");
@@ -3944,7 +3950,9 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   function openWellNode() {
     unlockCodexNode("node_well");
     const r = store.run;
-    const fee = r.wellFreeUsed ? 10 : 0;
+    const tierMult = (r.tier || 0) >= 3 ? 1.15 : ((r.tier || 0) >= 2 ? 1.10 : 1);
+    const bagMult = hasBlessing("bl_js_treasure_bag") ? 0.7 : 1;
+    const fee = r.wellFreeUsed ? Math.round((12 + (r.burnCount || 0) * 8) * tierMult * bagMult) : 0;
     openModal(
       '<h3 class="modal-title">荒井照影 · 涤荡牌库</h3>' +
       '<p class="modal-sub">投入一张多余旧牌，令牌库运转更纯熟（' + (fee === 0 ? "首次免费" : "消耗 💰 " + fee) + '）</p>' +
@@ -3964,6 +3972,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         if (idx >= 0) {
           const removed = r.deck.splice(idx, 1)[0];
           r.coins -= fee;
+          if (fee > 0) r.burnCount = (r.burnCount || 0) + 1;
           r.wellFreeUsed = true;
           cleanPreEquipped();
           persistState();
@@ -4066,7 +4075,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (!ev) { if (onAfterEvent) onAfterEvent(); else enterExplore(); return; }
     if (ev.bg) setBg(ev.bg);
     if (eventId === "evt_secret_gate_mercy" || eventId === "evt_secret_gate_demon") {
-      playBgm("bgm_explore_late");
+      playBgm("bgm_explore_early");
     }
     openModal(
       '<h3 class="modal-title">' + ev.title + '</h3>' +
@@ -4173,7 +4182,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       '<div class="dialogue-text">' +
         '沈青崖安然走出兰若古刹（' + DATA.nightmares[r.tier || 0].name + '）。<br>' +
         '最终等级 <strong>Lv.' + r.level + '</strong>，仁心 <strong>' + r.renxin + '</strong>，执念 <strong>' + r.zhinian + '</strong>，牌库 <strong>' + r.deck.length + '</strong> 张，机缘 <strong>' + r.blessings.length + '</strong> 件。<br><br>' +
-        '获得 <strong>✦ ' + gainedSparks + ' 点青灯星火</strong>' + (bonusSparks > 0 ? '（含隐藏首领奖励 +' + bonusSparks + '）' : '') + '，结局绘卷已收入《兰若志异录》！' +
+        '获得 <strong>✦ ' + gainedSparks + ' 点青灯星火</strong>' + (bonusSparks > 0 ? '（含地宫秘首奖励 +' + bonusSparks + '）' : '') + '，结局绘卷已收入《兰若志异录》！' +
       '</div>' +
       '<button class="btn btn-primary" id="btn-back-title">返回主界面</button>'
     );
@@ -6312,7 +6321,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         badges: [
           "生命 " + combat.enemyHp + "/" + combat.enemyMaxHp,
           combat.enemyArmor > 0 ? "护甲 " + combat.enemyArmor : "无护甲",
-          e.isHiddenBoss ? "隐藏首领" : (e.isBoss ? (isP2 ? "二阶段" : "一阶段") : (e.isElite ? "精英妖邪" : "妖邪"))
+          e.isHiddenBoss ? "地宫秘首" : (e.isBoss ? (isP2 ? "二阶段" : "一阶段") : (e.isElite ? "精英妖邪" : "妖邪"))
         ],
         body: (pName ? ("<strong>【" + pName + "】</strong>" + pDesc) : "无特殊被动特性。") + (e.lore ? "<br><br><span style='color:#9fb0b6;font-size:11.5px;'>" + e.lore + "</span>" : ""),
         rowsTitle: "意图循环预告",
@@ -6756,7 +6765,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
                   '<img src="' + (ASSETS[e.art] || "") + '" alt="' + (ok ? e.name : "未知妖邪") + '" />' +
                   (ok ? '' : '<div class="codex-lock-mark">🔒</div>') +
                   '<div class="codex-tile-cap">' +
-                    '<div class="codex-tile-name">' + (ok ? e.name : (e.isHiddenBoss ? "隐藏首领" : "？？？")) + '</div>' +
+                    '<div class="codex-tile-name">' + (ok ? e.name : "？？？") + '</div>' +
                     '<div class="codex-tile-sub">' + (ok ? e.title : "尚未遭遇") + '</div>' +
                   '</div>' +
                 '</div>'
@@ -6879,7 +6888,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         el.onclick = () => {
           const e = enemyList[Number(el.getAttribute("data-cx-enemy"))];
           if (!e || !(store.meta.unlockedEnemies && store.meta.unlockedEnemies[e.id])) {
-            showToast(e && e.isHiddenBoss ? "需在击败无相老僧后达成仁心/执念条件解锁地宫" : "尚未遭遇该妖邪");
+            showToast(e && e.isHiddenBoss ? "击败无相老僧后，仁心或执念深重者方能叩开地宫" : "尚未遭遇该妖邪");
             return;
           }
           openLightbox({
@@ -6949,7 +6958,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   function renderTitle() {
     setBg("bg_01_temple_gate");
     syncSoundButtons();
-    playBgm("bgm_explore_early");
+    playBgm("bgm_explore_late");
     const selCid = getSelectedClassId();
     const selCls = DATA.classes[selCid] || DATA.classes.rusheng;
     document.getElementById("title-hero-img").src = ASSETS[selCls.art] || ASSETS.char_scholar;
