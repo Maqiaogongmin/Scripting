@@ -1,4 +1,4 @@
-// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.6.5
+// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.6.6
 
 export function buildGameHtml(params: {
   assets: Record<string, string>
@@ -1078,7 +1078,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   <section id="screen-title" class="screen active">
     <button id="btn-sound-t" class="icon-btn title-sound-btn" aria-label="声音开关">🔊</button>
     <div class="title-header">
-      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.6.5</div>
+      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.6.6</div>
       <h1 class="title-main">青灯考途</h1>
       <div class="title-sub">第一章 · 暮雨兰若（三幕 24 遭遇 · 含隐藏地宫）</div>
     </div>
@@ -2721,16 +2721,26 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     return cap;
   }
 
+  function getEffectiveCardCost(inst) {
+    const def = CARD_MAP[inst.id];
+    const idx = Math.max(0, Math.min(2, (inst.star || 1) - 1));
+    let cost = def.cost[idx];
+    if (inst.tempCostZero) return 0;
+    if (inst.tempDiscount) cost = Math.max(0, cost - inst.tempDiscount);
+    return cost;
+  }
+
   function formatCardDesc(cardDef, star, liveCombat) {
     const idx = Math.max(0, Math.min(2, (star || 1) - 1));
     let v = cardDef.values[idx];
     const s = cardDef.secondary ? cardDef.secondary[idx] : 0;
     let desc = cardDef.descTemplate;
-    if (liveCombat && cardDef.type === "attack") {
+    const liveMult = (liveCombat && combat && cardDef.type === "attack" && combat.nextAtkDouble) ? 2 : 1;
+    if (liveCombat && combat && cardDef.type === "attack") {
       const inkBonus = getEquipAtkBonus();
       const cursePenalty = countPaperCurseInHand() * 2;
-      if (cardDef.effectKey !== "atk_armor_slam" && cardDef.effectKey !== "atk_per_equip" && cardDef.effectKey !== "atk_scale_turn") {
-        v = Math.max(0, v + inkBonus - cursePenalty);
+      if (cardDef.effectKey !== "atk_armor_slam" && cardDef.effectKey !== "atk_per_equip" && cardDef.effectKey !== "atk_scale_turn" && cardDef.effectKey !== "atk_equip_pierce_armor") {
+        v = Math.max(0, v + inkBonus - cursePenalty) * liveMult;
       }
     }
     desc = desc.replace(/\{v\}/g, String(v));
@@ -2739,18 +2749,31 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     desc = desc.replace("{s_draw}", s > 0 ? "，并抽 " + s + " 张牌" : "");
     desc = desc.replace("{s_armor}", s > 0 ? "先获得 " + s + " 点浩然气，再" : "");
     desc = desc.replace("{s_arm_end}", s > 0 ? "，并获得 " + s + " 点浩然气" : "");
-    if (liveCombat) {
+    desc = desc.replace("{s_eq_bonus}", s > 0 ? "（每有 1 件其他器物额外 +" + s + "）" : "");
+    desc = desc.replace("{s_bolan}", s > 0 ? "（2★且本回合 0 费）" : "");
+    desc = desc.replace("{s_turn_arm}", s > 0 ? "；每回合开始额外 +" + s + " 浩然气" : "");
+    desc = desc.replace("{s_keep3}", (cardDef.keepAtStar3 && (star || 1) >= 3) ? "（3★不再移除）" : "（移除）");
+    desc = desc.replace("{s_pierce3}", (star || 1) >= 3 ? "穿透" : "");
+    if (liveCombat && combat) {
       const inkBonus = getEquipAtkBonus();
       const cursePenalty = countPaperCurseInHand() * 2;
       if (cardDef.effectKey === "atk_per_equip") {
-        const tot = Math.max(0, combat.equips.length * v + inkBonus - cursePenalty);
+        const tot = Math.max(0, combat.equips.length * v + inkBonus - cursePenalty) * liveMult;
         desc += "（当前 " + tot + "）";
+      } else if (cardDef.effectKey === "atk_equip_pierce_armor") {
+        const eqN = combat.equips.length;
+        const totDmg = eqN > 0 ? Math.max(0, eqN * v + inkBonus - cursePenalty) * liveMult : 0;
+        const totArm = eqN * s;
+        desc += "（当前 " + totDmg + "伤/" + totArm + "气）";
       } else if (cardDef.effectKey === "atk_armor_slam") {
-        const tot = Math.max(0, combat.armor * v + inkBonus - cursePenalty);
+        const tot = Math.max(0, Math.round((combat.armor + s) * v) + inkBonus - cursePenalty) * liveMult;
         desc += "（当前 " + tot + "）";
       } else if (cardDef.effectKey === "atk_scale_turn") {
-        const tot = Math.max(0, (combat.attacksPlayedThisTurn + 1) * v + inkBonus - cursePenalty);
+        const tot = Math.max(0, (combat.attacksPlayedThisTurn + 1) * v + inkBonus - cursePenalty) * liveMult;
         desc += "（当前 " + tot + "）";
+      } else if (cardDef.effectKey === "armor_scale_turn") {
+        const tot = v + (combat.armorGainsThisTurn || 0) * s;
+        desc += "（当前 +" + tot + "）";
       }
     }
     return desc;
@@ -2759,8 +2782,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   function renderCardHtml(inst, opts) {
     const def = CARD_MAP[inst.id];
     const star = inst.star || 1;
-    const idx = Math.max(0, Math.min(2, star - 1));
-    const cost = def.cost[idx];
+    const cost = getEffectiveCardCost(inst);
     const starsStr = def.maxStar > 1 ? "★".repeat(star) : (def.type === "curse" ? "厄" : "符");
     const desc = formatCardDesc(def, star, opts && opts.liveCombat);
     const unplayable = opts && opts.unplayable ? " unplayable" : "";
@@ -3131,8 +3153,27 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   }
 
   // --- Functional Nodes ---
-  function randomUnlockableCards(count) {
+  function randomUnlockableCards(count, useAffinity) {
     const pool = DATA.cards.filter(c => c.unlockable || c.starter);
+    if (useAffinity && store.run && (store.run.act || 1) >= 2 && count >= 2) {
+      const counts = { equip: 0, armor: 0, burst: 0 };
+      (store.run.deck || []).forEach(inst => {
+        const d = CARD_MAP[inst.id];
+        if (d && d.archetype && counts[d.archetype] !== undefined) counts[d.archetype]++;
+      });
+      let topArch = null, topN = 0;
+      ["equip", "armor", "burst"].forEach(a => {
+        if (counts[a] > topN) { topN = counts[a]; topArch = a; }
+      });
+      if (topArch && topN >= 2) {
+        const archPool = shuffle(pool.filter(c => c.archetype === topArch));
+        if (archPool.length > 0) {
+          const picked = [archPool[0]];
+          const rest = shuffle(pool.filter(c => c.id !== picked[0].id)).slice(0, count - 1);
+          return shuffle(picked.concat(rest));
+        }
+      }
+    }
     return shuffle(pool).slice(0, count);
   }
 
@@ -3197,6 +3238,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     unlockCodexNode("node_incense");
     const r = store.run;
     let upgradeCount = 0;
+    let tab = "upgrade"; // "upgrade" | "burn"
     const tierMult = (r.tier || 0) >= 3 ? 1.15 : 1;
 
     function getUpgradeCost(nextStar) {
@@ -3206,46 +3248,97 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       return Math.round(base * tierMult);
     }
 
+    function getBurnCost() {
+      const n = r.burnCount || 0;
+      return Math.round((12 + n * 10) * tierMult);
+    }
+
     const renderList = () => {
       const upgradable = r.deck.filter(c => (c.star || 1) < CARD_MAP[c.id].maxStar);
-      if (upgradable.length === 0) {
-        showToast(upgradeCount > 0 ? "所有卡牌均已臻至圆满！" : "牌库中暂无可升级的卡牌。");
-        closeModal();
-        enterExplore();
-        return;
-      }
-      const next12 = getUpgradeCost(2);
-      const next23 = getUpgradeCost(3);
-      const feeHint = upgradeCount === 0
-        ? "本次温书第 1 次升星 <strong>免费</strong>；后续可继续耗费盘缠多次精进（逐次涨价）"
-        : "本次已精进 " + upgradeCount + " 次 · 盘缠 💰 " + r.coins + " · 下次升 2★ 需 💰" + next12 + " / 升 3★ 需 💰" + next23;
+      const burnCost = getBurnCost();
+      const canBurnMore = r.deck.length > 6;
+      const tabBar =
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">' +
+          '<button class="btn ' + (tab === "upgrade" ? "btn-primary" : "btn-ghost") + '" id="btn-tab-up">📜 温书升星</button>' +
+          '<button class="btn ' + (tab === "burn" ? "btn-primary" : "btn-ghost") + '" id="btn-tab-burn">🔥 焚稿删牌（💰' + burnCost + '）</button>' +
+        '</div>';
 
-      openModal(
-        '<h3 class="modal-title">破庙香案 · 温书精进</h3>' +
-        '<p class="modal-sub">' + feeHint + '</p>' +
-        '<div class="deck-grid">' +
-          upgradable.map(inst => {
-            const cur = inst.star || 1;
-            const cost = getUpgradeCost(cur + 1);
-            const tag = cur + "★→" + (cur + 1) + "★" + (cost === 0 ? " 免费" : " 💰" + cost);
-            return renderCardHtml(inst, {
-              upgradeRibbon: tag,
-              dataAttr: 'data-up-uid="' + inst.uid + '"'
-            });
-          }).join("") +
-        '</div>' +
-        '<button class="btn btn-ghost" id="btn-cancel-node">' + (upgradeCount > 0 ? "收卷离去（继续赶路）" : "暂不升级") + '</button>'
-      );
-      document.querySelectorAll("[data-up-uid]").forEach(el => {
-        el.onclick = () => {
-          const uid = el.getAttribute("data-up-uid");
-          const target = r.deck.find(c => c.uid === uid);
-          if (target) {
-            playSfx("ui_click");
-            renderConfirm(target);
-          }
-        };
-      });
+      if (tab === "upgrade") {
+        const next12 = getUpgradeCost(2);
+        const next23 = getUpgradeCost(3);
+        const feeHint = upgradeCount === 0
+          ? "本次温书第 1 次升星 <strong>免费</strong>；后续可耗费盘缠多次精进（逐次涨价）"
+          : "本次已精进 " + upgradeCount + " 次 · 盘缠 💰 " + r.coins + " · 下次升 2★ 💰" + next12 + " / 升 3★ 💰" + next23;
+
+        openModal(
+          '<h3 class="modal-title">破庙香案 · 温书精进</h3>' +
+          tabBar +
+          '<p class="modal-sub">' + feeHint + '</p>' +
+          (upgradable.length > 0
+            ? '<div class="deck-grid">' +
+                upgradable.map(inst => {
+                  const cur = inst.star || 1;
+                  const cost = getUpgradeCost(cur + 1);
+                  const tag = cur + "★→" + (cur + 1) + "★" + (cost === 0 ? " 免费" : " 💰" + cost);
+                  return renderCardHtml(inst, {
+                    upgradeRibbon: tag,
+                    dataAttr: 'data-up-uid="' + inst.uid + '"'
+                  });
+                }).join("") +
+              '</div>'
+            : '<div class="dialogue-text" style="text-align:center;color:#9bb0b6;">所有卡牌均已臻至圆满，可切换「焚稿删牌」精简牌库。</div>') +
+          '<button class="btn btn-ghost" id="btn-cancel-node">' + (upgradeCount > 0 ? "收卷离去（继续赶路）" : "暂不操作") + '</button>'
+        );
+        document.querySelectorAll("[data-up-uid]").forEach(el => {
+          el.onclick = () => {
+            const uid = el.getAttribute("data-up-uid");
+            const target = r.deck.find(c => c.uid === uid);
+            if (target) {
+              playSfx("ui_click");
+              renderConfirm(target);
+            }
+          };
+        });
+      } else {
+        const burnHint = !canBurnMore
+          ? "当前牌库仅剩 " + r.deck.length + " 张，至少需保留 6 张牌，无法继续焚稿。"
+          : "盘缠 💰 " + r.coins + " · 本次焚稿永久移除 1 张牌需 💰" + burnCost + "（每焚 1 张 +10 铜钱，当前共 " + r.deck.length + " 张）";
+        openModal(
+          '<h3 class="modal-title">破庙香案 · 焚稿删牌</h3>' +
+          tabBar +
+          '<p class="modal-sub">' + burnHint + '</p>' +
+          '<div class="deck-grid">' +
+            r.deck.map(inst => renderCardHtml(inst, {
+              upgradeRibbon: canBurnMore ? ("🔥 焚稿 💰" + burnCost) : "至少留6张",
+              unplayable: !canBurnMore || r.coins < burnCost,
+              dataAttr: 'data-burn-uid="' + inst.uid + '"'
+            })).join("") +
+          '</div>' +
+          '<button class="btn btn-ghost" id="btn-cancel-node">收卷离去（继续赶路）</button>'
+        );
+        document.querySelectorAll("[data-burn-uid]").forEach(el => {
+          el.onclick = () => {
+            if (!canBurnMore) { showToast("牌库至少保留 6 张牌"); return; }
+            if (r.coins < burnCost) { showToast("盘缠不足（需 💰" + burnCost + "）"); return; }
+            const uid = el.getAttribute("data-burn-uid");
+            const idx = r.deck.findIndex(c => c.uid === uid);
+            if (idx < 0) return;
+            const target = r.deck[idx];
+            const def = CARD_MAP[target.id];
+            r.coins -= burnCost;
+            r.burnCount = (r.burnCount || 0) + 1;
+            r.deck.splice(idx, 1);
+            r.preEquipped = (r.preEquipped || []).filter(id => id !== uid);
+            playSfx("curse");
+            showToast("已焚毁移除「" + def.name + "」（消耗 💰" + burnCost + "）");
+            persistState();
+            renderList();
+          };
+        });
+      }
+
+      document.getElementById("btn-tab-up").onclick = () => { if (tab !== "upgrade") { tab = "upgrade"; playSfx("ui_click"); renderList(); } };
+      document.getElementById("btn-tab-burn").onclick = () => { if (tab !== "burn") { tab = "burn"; playSfx("ui_click"); renderList(); } };
       document.getElementById("btn-cancel-node").onclick = () => {
         playSfx("ui_click");
         closeModal();
@@ -3715,7 +3808,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   }
 
   function openCardPickModal(title, subtitle, allowCoinsFallback, onDone, bonusConsumable) {
-    const picks = randomUnlockableCards(3);
+    const picks = randomUnlockableCards(3, true);
     openModal(
       '<h3 class="modal-title">' + title + '</h3>' +
       '<p class="modal-sub">' + subtitle + '</p>' +
@@ -3937,6 +4030,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       turn: 0,
       battleSkillCd: 0,
       attacksPlayedThisTurn: 0,
+      armorGainsThisTurn: 0,
+      nextAtkDouble: false,
       cardsPlayedThisTurn: 0,
       comboDrawUsedThisTurn: false,
       firstArmorUsedThisTurn: false,
@@ -4059,6 +4154,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       combat.firstArmorUsedThisTurn = true;
     }
     combat.armor += val;
+    combat.armorGainsThisTurn = (combat.armorGainsThisTurn || 0) + 1;
     playSfx("shield");
     const badge = document.getElementById("combat-armor");
     if (badge) {
@@ -4069,6 +4165,16 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       spawnRingVfx(badge, "#8cd8ff");
     }
     floatPop("🛡️ +" + val, "#9be1ff", "player");
+    if (combat.equips && combat.equips.length > 0 && combat.enemyHp > 0) {
+      combat.equips.forEach(eq => {
+        if (combat.enemyHp <= 0) return;
+        const ed = CARD_MAP[eq.id];
+        if (ed && ed.effectKey === "equip_armor_dmg") {
+          const sv = ed.values[Math.max(0, Math.min(2, (eq.star || 1) - 1))];
+          dealDamageToEnemy(sv, false, ed.name);
+        }
+      });
+    }
   }
 
   function applyEnemyVuln(n) {
@@ -4093,7 +4199,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       const v = def.values[sIdx];
       const s = def.secondary ? def.secondary[sIdx] : 0;
       if (def.effectKey === "equip_turn_dmg") {
-        dealDamageToEnemy(v, false, def.name);
+        const extra = s > 0 ? Math.max(0, combat.equips.length - 1) * s : 0;
+        dealDamageToEnemy(v + extra, false, def.name);
       } else if (def.effectKey === "equip_turn_armor") {
         gainPlayerArmor(v);
       } else if (def.effectKey === "equip_turn_per_equip") {
@@ -4101,6 +4208,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       } else if (def.effectKey === "equip_turn_vuln") {
         applyEnemyVuln(v);
         if (s > 0) gainPlayerArmor(s);
+      } else if (def.effectKey === "equip_retain_armor" && s > 0) {
+        gainPlayerArmor(s);
       }
     });
   }
@@ -4147,6 +4256,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (combat.battleSkillCd > 0) combat.battleSkillCd--;
 
     combat.attacksPlayedThisTurn = 0;
+    combat.armorGainsThisTurn = 0;
+    combat.nextAtkDouble = false;
     combat.cardsPlayedThisTurn = 0;
     combat.comboDrawUsedThisTurn = false;
     combat.firstArmorUsedThisTurn = false;
@@ -4290,7 +4401,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (!inst) return;
     const def = CARD_MAP[inst.id];
     const starIdx = Math.max(0, Math.min(2, (inst.star || 1) - 1));
-    const cost = def.cost[starIdx];
+    const cost = getEffectiveCardCost(inst);
     if (combat.ap < cost) {
       showToast("行动力不足");
       return;
@@ -4333,7 +4444,11 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const s = def.secondary ? def.secondary[starIdx] : 0;
     const inkBonus = getEquipAtkBonus();
     const cursePenalty = countPaperCurseInHand() * 2;
-    const atkMult = (def.type === "attack" && combat.attacksPlayedThisTurn === 2 && hasBlessing("zhusha_fengbi")) ? 2 : 1;
+    let atkMult = (def.type === "attack" && combat.attacksPlayedThisTurn === 2 && hasBlessing("zhusha_fengbi")) ? 2 : 1;
+    if (def.type === "attack" && combat.nextAtkDouble) {
+      atkMult *= 2;
+      combat.nextAtkDouble = false;
+    }
     const calcAtk = base => Math.max(0, (base + inkBonus - cursePenalty)) * atkMult;
 
     if (def.type === "equip") {
@@ -4342,6 +4457,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         combat.discardPile.push(replaced);
         showToast("装备槽已满，替换了「" + CARD_MAP[replaced.id].name + "」");
       }
+      inst.tempCostZero = false;
+      inst.tempDiscount = 0;
       combat.equips.push(inst);
       playSfx("equip");
       spawnRingVfx(document.getElementById("mid-strip"), "#e0be7c");
@@ -4400,13 +4517,14 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     } else if (def.effectKey === "atk_armor_slam") {
       combat.attacksPlayedThisTurn++;
       if (s > 0) gainPlayerArmor(s);
-      dealDamageToEnemy(calcAtk(combat.armor * v), false);
+      dealDamageToEnemy(calcAtk(Math.round(combat.armor * v)), false);
     } else if (def.effectKey === "atk_vuln_ap") {
       combat.attacksPlayedThisTurn++;
       dealDamageToEnemy(calcAtk(v), false);
       if (combat.enemyVuln > 0) {
         combat.ap += 1;
-        floatPop("🏮 破绽返1行", "#ffe7b3", "player");
+        if (s > 0) drawCards(s);
+        floatPop(s > 0 ? "🏮 破绽返1行抽" + s : "🏮 破绽返1行", "#ffe7b3", "player");
       }
     } else if (def.effectKey === "atk_poison") {
       combat.attacksPlayedThisTurn++;
@@ -4445,14 +4563,56 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       if (s > 0) drawCards(s);
     } else if (def.effectKey === "armor_temp_equip") {
       gainPlayerArmor(v);
-      const equipPool = DATA.cards.filter(c => c.type === "equip");
+      const equipPool = DATA.cards.filter(c => c.type === "equip" && (c.unlockable || c.starter));
       const pick = equipPool[Math.floor(Math.random() * equipPool.length)];
       if (pick) {
-        const tc = { uid: nextUid(), id: pick.id, star: 1, temp: true };
+        const tc = { uid: nextUid(), id: pick.id, star: s > 0 ? 2 : 1, temp: true, tempCostZero: s > 0 };
         combat.hand.push(tc);
         combat.freshDrawUids[tc.uid] = true;
-        showToast("临时生成「" + pick.name + "」");
+        showToast("临时生成「" + pick.name + "」" + (s > 0 ? "（2★ 0费）" : ""));
       }
+    } else if (def.effectKey === "fetch_equip_trigger") {
+      let fetched = null;
+      let fIdx = combat.drawPile.findIndex(c => CARD_MAP[c.id].type === "equip");
+      if (fIdx >= 0) fetched = combat.drawPile.splice(fIdx, 1)[0];
+      else {
+        fIdx = combat.discardPile.findIndex(c => CARD_MAP[c.id].type === "equip");
+        if (fIdx >= 0) fetched = combat.discardPile.splice(fIdx, 1)[0];
+      }
+      if (fetched) {
+        fetched.tempDiscount = (fetched.tempDiscount || 0) + 1;
+        combat.hand.push(fetched);
+        combat.freshDrawUids[fetched.uid] = true;
+        floatPop("📜 检索「" + CARD_MAP[fetched.id].name + "」-1费", "#f3d598", "player");
+      } else {
+        showToast("牌堆与弃牌堆中暂无可检索的器物牌");
+      }
+      if (combat.equips.length >= 3 && combat.enemyHp > 0) {
+        spawnRingVfx(document.getElementById("mid-strip"), "#e0be7c");
+        triggerEquipTurnStart();
+        floatPop("🪶 器物齐鸣！", "#ffe28a", "equip");
+      }
+    } else if (def.effectKey === "atk_equip_pierce_armor") {
+      combat.attacksPlayedThisTurn++;
+      const eqCnt = combat.equips.length;
+      if (eqCnt > 0) {
+        dealDamageToEnemy(calcAtk(eqCnt * v), true);
+        gainPlayerArmor(eqCnt * s);
+      } else {
+        showToast("当前未装备器物");
+      }
+    } else if (def.effectKey === "armor_scale_turn") {
+      const bonus = (combat.armorGainsThisTurn || 0) * s;
+      gainPlayerArmor(v + bonus);
+    } else if (def.effectKey === "ap_double_next_atk") {
+      combat.ap += v;
+      combat.nextAtkDouble = true;
+      spawnRingVfx(document.getElementById("player-bar"), "#ffe28a");
+      floatPop("⚡ +" + v + "行 下击×2", "#ffe28a", "player");
+    } else if (def.effectKey === "atk_apply_vuln") {
+      combat.attacksPlayedThisTurn++;
+      dealDamageToEnemy(calcAtk(v), (inst.star || 1) >= 3);
+      applyEnemyVuln(s || 2);
     } else if (def.effectKey === "double_armor") {
       if (s > 0) gainPlayerArmor(s);
       if (combat.armor > 0) gainPlayerArmor(combat.armor);
@@ -4517,7 +4677,10 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       }
     }
 
-    if (def.removeOnPlay || inst.temp) combat.removedPile.push(inst);
+    inst.tempCostZero = false;
+    inst.tempDiscount = 0;
+    const shouldRemove = (def.removeOnPlay && !(def.keepAtStar3 && (inst.star || 1) >= 3)) || inst.temp;
+    if (shouldRemove) combat.removedPile.push(inst);
     else combat.discardPile.push(inst);
 
     if (combat && combat.enemyHp > 0) {
@@ -4572,6 +4735,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
 
     while (combat.hand.length > 0) {
       const c = combat.hand.pop();
+      c.tempCostZero = false;
+      c.tempDiscount = 0;
       if (c.temp) combat.removedPile.push(c);
       else combat.discardPile.push(c);
     }
@@ -5213,8 +5378,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
 
     const mid = (count - 1) / 2;
     handEl.innerHTML = combat.hand.map((inst, idx) => {
-      const def = CARD_MAP[inst.id];
-      const cost = def.cost[Math.max(0, Math.min(2, (inst.star || 1) - 1))];
+      const cost = getEffectiveCardCost(inst);
       const offset = idx - mid;
       const rot = count <= 1 ? 0 : (offset * (count >= 5 ? 2.1 : 1.6)).toFixed(1);
       const liftY = count <= 2 ? 0 : Math.round(Math.abs(offset) * (count >= 5 ? 3.2 : 2.2));
