@@ -1,4 +1,4 @@
-// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.6.2
+// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.6.3
 
 export function buildGameHtml(params: {
   assets: Record<string, string>
@@ -209,9 +209,38 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   width: 110px; height: 12px; border-radius: 999px; background: rgba(255,255,255,0.12);
   overflow: hidden; position: relative; border: 1px solid rgba(255,255,255,0.14);
 }
+.hp-bar-ghost {
+  position: absolute; top: 0; left: 0; bottom: 0;
+  background: rgba(255, 236, 198, 0.85);
+  transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.22s;
+  z-index: 1;
+}
 .hp-bar-fill {
+  position: relative; z-index: 2;
   height: 100%; background: linear-gradient(90deg, #b83b2e, #df6452);
-  transition: width 0.25s ease;
+  transition: width 0.22s ease;
+}
+.hp-bar-text { z-index: 3; }
+.hud-avatar.hurt {
+  animation: avatarHurtShake 0.28s ease;
+  border-color: #ff5b47 !important;
+  box-shadow: 0 0 12px rgba(255, 76, 56, 0.85);
+  filter: brightness(1.35) saturate(1.4);
+}
+.hud-avatar.low-hp {
+  border-color: rgba(232, 74, 58, 0.92);
+  box-shadow: 0 0 10px rgba(214, 58, 44, 0.65);
+  animation: lowHpPulse 1.8s ease-in-out infinite;
+}
+@keyframes avatarHurtShake {
+  0%,100% { transform: translateX(0); }
+  22% { transform: translateX(-5px) rotate(-4deg); }
+  55% { transform: translateX(5px) rotate(4deg); }
+  80% { transform: translateX(-2px); }
+}
+@keyframes lowHpPulse {
+  0%,100% { box-shadow: 0 0 6px rgba(214, 58, 44, 0.45); }
+  50% { box-shadow: 0 0 14px rgba(255, 86, 66, 0.9); }
 }
 .hp-bar-text {
   position: absolute; inset: 0; font-size: 10px; line-height: 11px;
@@ -403,8 +432,12 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
 .enemy-flash {
   position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 4;
 }
-.enemy-flash.on { animation: hitFlash 0.2s ease; }
-@keyframes hitFlash { 0% { opacity: 0.72; } 100% { opacity: 0; } }
+.enemy-flash.on { animation: hitFlash 0.28s ease; }
+@keyframes hitFlash {
+  0% { opacity: 0.78; background: #ffffff; }
+  35% { opacity: 0.48; background: #ff4e3b; }
+  100% { opacity: 0; background: #ff4e3b; }
+}
 @keyframes shakeHit {
   0%,100% { transform: translateX(0); }
   22% { transform: translateX(-8px) rotate(-2deg); }
@@ -429,11 +462,18 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   flex: 1; height: 14px; border-radius: 999px; background: rgba(255,255,255,0.12);
   overflow: hidden; position: relative; border: 1px solid rgba(255,255,255,0.18);
 }
+.enemy-hp-ghost {
+  position: absolute; top: 0; left: 0; bottom: 0;
+  background: rgba(255, 236, 198, 0.88);
+  transition: width 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.22s;
+  z-index: 1;
+}
 .enemy-hp-fill {
-  height: 100%; background: linear-gradient(90deg, #9d2f24, #d95a49); transition: width 0.25s ease;
+  position: relative; z-index: 2;
+  height: 100%; background: linear-gradient(90deg, #9d2f24, #d95a49); transition: width 0.22s ease;
 }
 .enemy-hp-txt {
-  position: absolute; inset: 0; text-align: center; font-size: 10.5px; line-height: 13px;
+  position: absolute; inset: 0; z-index: 3; text-align: center; font-size: 10.5px; line-height: 13px;
   font-weight: 700; color: #fff; text-shadow: 0 1px 2px #000;
 }
 .enemy-status-row {
@@ -714,14 +754,21 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
 .float-pop {
   position: fixed; transform: translate(-50%, 0);
   font-size: 20px; font-weight: 800; pointer-events: none; z-index: 52;
-  white-space: nowrap;
-  text-shadow: 0 2px 8px rgba(0,0,0,0.95), 0 0 12px rgba(0,0,0,0.65);
-  animation: floatUp 0.9s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+  white-space: nowrap; letter-spacing: 0.5px;
+  text-shadow: -1.5px -1.5px 0 rgba(0,0,0,0.92), 1.5px -1.5px 0 rgba(0,0,0,0.92),
+               -1.5px 1.5px 0 rgba(0,0,0,0.92), 1.5px 1.5px 0 rgba(0,0,0,0.92),
+               0 3px 10px rgba(0,0,0,0.95);
+  animation: floatUp 1.45s cubic-bezier(0.2, 0.85, 0.3, 1) forwards;
+}
+.float-pop.big {
+  font-size: 26px; font-weight: 900; z-index: 54;
 }
 @keyframes floatUp {
-  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.8); }
-  18% { opacity: 1; transform: translate(-50%, -4px) scale(1.12); }
-  100% { opacity: 0; transform: translate(-50%, -48px) scale(0.95); }
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.72); }
+  13% { opacity: 1; transform: translate(-50%, -6px) scale(1.18); }
+  25% { opacity: 1; transform: translate(-50%, -10px) scale(1.0); }
+  66% { opacity: 1; transform: translate(-50%, -18px) scale(1.0); }
+  100% { opacity: 0; transform: translate(-50%, -56px) scale(0.92); }
 }
 #toast {
   position: fixed; left: 50%; bottom: calc(var(--safe-bottom) + 230px); transform: translateX(-50%);
@@ -1031,7 +1078,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   <section id="screen-title" class="screen active">
     <button id="btn-sound-t" class="icon-btn title-sound-btn" aria-label="声音开关">🔊</button>
     <div class="title-header">
-      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.6.2</div>
+      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.6.3</div>
       <h1 class="title-main">青灯考途</h1>
       <div class="title-sub">第一章 · 暮雨兰若（三幕 24 遭遇 · 含隐藏地宫）</div>
     </div>
@@ -1072,6 +1119,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
               <span id="hud-lv-e" class="lv-pill">Lv.1</span>
             </div>
             <div class="hp-bar-wrap">
+              <div id="hud-hp-ghost-e" class="hp-bar-ghost" style="width:100%"></div>
               <div id="hud-hp-fill-e" class="hp-bar-fill" style="width:100%"></div>
               <div id="hud-hp-txt-e" class="hp-bar-text">38/38</div>
             </div>
@@ -1141,6 +1189,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
               <span id="hud-lv-c" class="lv-pill">Lv.1</span>
             </div>
             <div class="hp-bar-wrap">
+              <div id="hud-hp-ghost-c" class="hp-bar-ghost" style="width:100%"></div>
               <div id="hud-hp-fill-c" class="hp-bar-fill" style="width:100%"></div>
               <div id="hud-hp-txt-c" class="hp-bar-text">38/38</div>
             </div>
@@ -1171,6 +1220,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         </div>
         <div class="enemy-bars">
           <div class="enemy-hp-track">
+            <div id="enemy-hp-ghost" class="enemy-hp-ghost" style="width:100%"></div>
             <div id="enemy-hp-fill" class="enemy-hp-fill" style="width:100%"></div>
             <div id="enemy-hp-txt" class="enemy-hp-txt">26 / 26</div>
           </div>
@@ -1348,7 +1398,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (store.meta.rememberedChoices && (store.meta.rememberedChoices.fox_mercy_direct || store.meta.rememberedChoices.fox_tempt_trade)) {
       if (ASSETS.char_fox) unlocked.add("char_fox");
     }
-    const totalArt = Object.keys(ASSETS).filter(k => !k.startsWith("vo_") && !k.startsWith("bgm_") && !k.startsWith("sfx_")).length;
+    const totalArt = Object.keys(ASSETS).filter(k => !k.startsWith("vo_") && !k.startsWith("bgm_") && !k.startsWith("sfx_") && !k.endsWith("_hurt")).length;
     return { count: unlocked.size, total: totalArt };
   }
 
@@ -1937,24 +1987,25 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     }
     const key = target || "center";
     const idx = popStagger[key] || 0;
-    popStagger[key] = (idx + 1) % 4;
+    popStagger[key] = (idx + 1) % 5;
     clearTimeout(popResetTimers[key]);
-    popResetTimers[key] = setTimeout(() => { popStagger[key] = 0; }, 320);
-    const offsetX = idx === 0 ? 0 : (idx % 2 === 1 ? -24 : 24);
-    const offsetY = -idx * 22;
-    return { x: x + offsetX, y: y + offsetY };
+    popResetTimers[key] = setTimeout(() => { popStagger[key] = 0; }, 1250);
+    const offsetX = [0, -30, 30, -16, 16][idx] || 0;
+    const offsetY = -idx * 30;
+    return { x: Math.max(44, Math.min(w - 44, x + offsetX)), y: Math.max(44, y + offsetY) };
   }
 
-  function floatPop(text, color, target) {
+  function floatPop(text, color, target, big) {
     const pos = getAnchorPos(target || "center");
     const el = document.createElement("div");
-    el.className = "float-pop";
+    const isBig = big || /^(⚔️|🔥|☠️|💥|受到)\s*-?\d*/.test(String(text || ""));
+    el.className = "float-pop" + (isBig ? " big" : "");
     el.textContent = text;
     el.style.color = color || "#f6ebd5";
     el.style.left = pos.x + "px";
     el.style.top = pos.y + "px";
     document.body.appendChild(el);
-    setTimeout(() => el.remove(), 920);
+    setTimeout(() => el.remove(), 1480);
   }
 
   function spawnCardFly(fromRect, toEl, cardType) {
@@ -2059,14 +2110,71 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     setTimeout(() => beam.remove(), 390);
   }
 
+  let playerHurtUntil = 0;
+  let playerHurtTimer = null;
+  let enemyHurtUntil = 0;
+  let enemyHurtTimer = null;
+
+  function isPlayerLowHp() {
+    const r = store.run;
+    return !!(r && r.maxHp > 0 && (r.hp / r.maxHp) < 0.30);
+  }
+
+  function getPlayerPortraitSrc() {
+    const wantHurt = (Date.now() < playerHurtUntil) || isPlayerLowHp();
+    if (wantHurt && ASSETS.char_scholar_hurt) return ASSETS.char_scholar_hurt;
+    return ASSETS.char_scholar;
+  }
+
+  function getEnemyPortraitSrc() {
+    if (!combat) return "";
+    const e = combat.enemy;
+    const isP2 = combat.enemyPhase === 2;
+    const baseKey = (isP2 && e.artPhase2) ? e.artPhase2 : e.art;
+    if (Date.now() < enemyHurtUntil && ASSETS[baseKey + "_hurt"]) {
+      return ASSETS[baseKey + "_hurt"];
+    }
+    return ASSETS[baseKey];
+  }
+
+  function triggerEnemyHurtFx() {
+    enemyHurtUntil = Date.now() + 480;
+    const img = document.getElementById("enemy-img");
+    if (img && combat) img.src = getEnemyPortraitSrc();
+    triggerEnemyHurtFx();
+    clearTimeout(enemyHurtTimer);
+    enemyHurtTimer = setTimeout(() => {
+      if (wrap) wrap.classList.remove("hit");
+      const curImg = document.getElementById("enemy-img");
+      if (curImg && combat) curImg.src = getEnemyPortraitSrc();
+    }, 500);
+  }
+
   function triggerPlayerHitVfx() {
+    playerHurtUntil = Date.now() + 520;
     const vig = document.getElementById("damage-vignette");
     const app = document.getElementById("app");
     vig.classList.add("flash");
     app.classList.remove("screen-shake");
     void app.offsetWidth;
     app.classList.add("screen-shake");
-    setTimeout(() => vig.classList.remove("flash"), 190);
+    setTimeout(() => vig.classList.remove("flash"), 300);
+
+    const av = document.getElementById("hud-avatar-c");
+    if (av) {
+      av.src = getPlayerPortraitSrc();
+      av.classList.remove("hurt");
+      void av.offsetWidth;
+      av.classList.add("hurt");
+    }
+    clearTimeout(playerHurtTimer);
+    playerHurtTimer = setTimeout(() => {
+      const av2 = document.getElementById("hud-avatar-c");
+      if (av2) {
+        av2.classList.remove("hurt");
+        av2.src = getPlayerPortraitSrc();
+      }
+    }, 540);
   }
 
   function showBossPhase2Cutscene(enemy) {
@@ -2771,10 +2879,25 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   function updateHud(suffix) {
     const r = store.run;
     if (!r) return;
-    document.getElementById("hud-avatar-" + suffix).src = ASSETS.char_scholar;
+    const avEl = document.getElementById("hud-avatar-" + suffix);
+    avEl.src = getPlayerPortraitSrc();
+    avEl.classList.toggle("low-hp", isPlayerLowHp());
     document.getElementById("hud-lv-" + suffix).textContent = "Lv." + r.level;
     const pct = Math.max(0, Math.min(100, Math.round((r.hp / r.maxHp) * 100)));
-    document.getElementById("hud-hp-fill-" + suffix).style.width = pct + "%";
+    const hpFill = document.getElementById("hud-hp-fill-" + suffix);
+    const hpGhost = document.getElementById("hud-hp-ghost-" + suffix);
+    if (hpGhost) {
+      const prevGhost = parseFloat(hpGhost.style.width) || 100;
+      if (pct > prevGhost) {
+        hpGhost.style.transition = "none";
+        hpGhost.style.width = pct + "%";
+        void hpGhost.offsetWidth;
+        hpGhost.style.transition = "";
+      } else {
+        hpGhost.style.width = pct + "%";
+      }
+    }
+    hpFill.style.width = pct + "%";
     document.getElementById("hud-hp-txt-" + suffix).textContent = r.hp + "/" + r.maxHp;
     document.getElementById("hud-coin-" + suffix).textContent = "💰 " + r.coins;
     document.getElementById("hud-ren-" + suffix).textContent = "仁 " + r.renxin;
@@ -4776,11 +4899,25 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     updateHud("c");
     const e = combat.enemy;
     const isP2 = combat.enemyPhase === 2;
-    document.getElementById("enemy-img").src = ASSETS[isP2 && e.artPhase2 ? e.artPhase2 : e.art];
+    document.getElementById("enemy-img").src = getEnemyPortraitSrc();
     document.getElementById("enemy-name").textContent = isP2 && e.namePhase2 ? e.namePhase2 : e.name;
-    document.getElementById("enemy-card-wrap").className = "enemy-card-wrap" + (e.isHiddenBoss ? " hidden-boss" : (e.isBoss ? " boss" : ""));
+    const enemyWrapEl = document.getElementById("enemy-card-wrap");
+    enemyWrapEl.classList.toggle("hidden-boss", !!e.isHiddenBoss);
+    enemyWrapEl.classList.toggle("boss", !e.isHiddenBoss && !!e.isBoss);
 
     const hpPct = Math.max(0, Math.min(100, Math.round((combat.enemyHp / combat.enemyMaxHp) * 100)));
+    const eGhost = document.getElementById("enemy-hp-ghost");
+    if (eGhost) {
+      const prevEGhost = parseFloat(eGhost.style.width) || 100;
+      if (hpPct > prevEGhost) {
+        eGhost.style.transition = "none";
+        eGhost.style.width = hpPct + "%";
+        void eGhost.offsetWidth;
+        eGhost.style.transition = "";
+      } else {
+        eGhost.style.width = hpPct + "%";
+      }
+    }
     document.getElementById("enemy-hp-fill").style.width = hpPct + "%";
     document.getElementById("enemy-hp-txt").textContent = combat.enemyHp + " / " + combat.enemyMaxHp;
 

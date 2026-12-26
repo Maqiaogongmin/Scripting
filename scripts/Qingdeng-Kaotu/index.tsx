@@ -3,6 +3,7 @@ import { GAME_ASSETS } from "./assets"
 import { GAME_VOICES } from "./voices"
 import { GAME_BGM } from "./bgm"
 import { GAME_SFX } from "./sfx"
+import { GAME_HURT_PORTRAITS } from "./portraits-hurt"
 import { GAME_DATA } from "./game-data"
 import { buildGameHtml } from "./game-html"
 
@@ -29,7 +30,7 @@ function savePayload(raw: string | null) {
 async function main() {
   const initialSave = loadSavedPayload()
   const html = buildGameHtml({
-    assets: { ...GAME_ASSETS, ...GAME_VOICES, ...GAME_BGM, ...GAME_SFX },
+    assets: { ...GAME_ASSETS, ...GAME_VOICES, ...GAME_BGM, ...GAME_SFX, ...GAME_HURT_PORTRAITS },
     data: GAME_DATA,
     initialSave,
   })
