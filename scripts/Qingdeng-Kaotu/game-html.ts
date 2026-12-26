@@ -1,4 +1,4 @@
-// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.6.4
+// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.6.5
 
 export function buildGameHtml(params: {
   assets: Record<string, string>
@@ -1078,7 +1078,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   <section id="screen-title" class="screen active">
     <button id="btn-sound-t" class="icon-btn title-sound-btn" aria-label="声音开关">🔊</button>
     <div class="title-header">
-      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.6.4</div>
+      <div class="title-badge">聊斋志异 · 竖屏构筑 v0.6.5</div>
       <h1 class="title-main">青灯考途</h1>
       <div class="title-sub">第一章 · 暮雨兰若（三幕 24 遭遇 · 含隐藏地宫）</div>
     </div>
@@ -3196,35 +3196,61 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   function openUpgradeNode() {
     unlockCodexNode("node_incense");
     const r = store.run;
-    const upgradable = r.deck.filter(c => (c.star || 1) < CARD_MAP[c.id].maxStar);
-    if (upgradable.length === 0) {
-      showToast("牌库中暂无可升级的卡牌。");
-      enterExplore();
-      return;
+    let upgradeCount = 0;
+    const tierMult = (r.tier || 0) >= 3 ? 1.15 : 1;
+
+    function getUpgradeCost(nextStar) {
+      if (upgradeCount === 0) return 0;
+      const paidIdx = upgradeCount - 1; // 0 for 2nd upgrade, 1 for 3rd...
+      const base = 15 + paidIdx * 10 + (nextStar >= 3 ? 6 : 0);
+      return Math.round(base * tierMult);
     }
+
     const renderList = () => {
+      const upgradable = r.deck.filter(c => (c.star || 1) < CARD_MAP[c.id].maxStar);
+      if (upgradable.length === 0) {
+        showToast(upgradeCount > 0 ? "所有卡牌均已臻至圆满！" : "牌库中暂无可升级的卡牌。");
+        closeModal();
+        enterExplore();
+        return;
+      }
+      const next12 = getUpgradeCost(2);
+      const next23 = getUpgradeCost(3);
+      const feeHint = upgradeCount === 0
+        ? "本次温书第 1 次升星 <strong>免费</strong>；后续可继续耗费盘缠多次精进（逐次涨价）"
+        : "本次已精进 " + upgradeCount + " 次 · 盘缠 💰 " + r.coins + " · 下次升 2★ 需 💰" + next12 + " / 升 3★ 需 💰" + next23;
+
       openModal(
         '<h3 class="modal-title">破庙香案 · 温书精进</h3>' +
-        '<p class="modal-sub">点击卡牌可预览升星前后变化（1★→2★→3★）</p>' +
+        '<p class="modal-sub">' + feeHint + '</p>' +
         '<div class="deck-grid">' +
           upgradable.map(inst => {
             const cur = inst.star || 1;
+            const cost = getUpgradeCost(cur + 1);
+            const tag = cur + "★→" + (cur + 1) + "★" + (cost === 0 ? " 免费" : " 💰" + cost);
             return renderCardHtml(inst, {
-              upgradeRibbon: cur + "★→" + (cur + 1) + "★",
+              upgradeRibbon: tag,
               dataAttr: 'data-up-uid="' + inst.uid + '"'
             });
           }).join("") +
         '</div>' +
-        '<button class="btn btn-ghost" id="btn-cancel-node">暂不升级</button>'
+        '<button class="btn btn-ghost" id="btn-cancel-node">' + (upgradeCount > 0 ? "收卷离去（继续赶路）" : "暂不升级") + '</button>'
       );
       document.querySelectorAll("[data-up-uid]").forEach(el => {
         el.onclick = () => {
           const uid = el.getAttribute("data-up-uid");
           const target = r.deck.find(c => c.uid === uid);
-          if (target) renderConfirm(target);
+          if (target) {
+            playSfx("ui_click");
+            renderConfirm(target);
+          }
         };
       });
-      document.getElementById("btn-cancel-node").onclick = () => { closeModal(); enterExplore(); };
+      document.getElementById("btn-cancel-node").onclick = () => {
+        playSfx("ui_click");
+        closeModal();
+        enterExplore();
+      };
     };
 
     const renderConfirm = (target) => {
@@ -3235,9 +3261,12 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       const nextCost = def.cost[nextStar - 1];
       const nextDesc = formatCardDesc(def, nextStar, false);
       const kws = extractKeywords(nextDesc + " " + def.descTemplate, def.type === "equip" ? ["器物"] : (def.type === "counter" ? ["反制"] : []));
+      const coinCost = getUpgradeCost(nextStar);
+      const canAfford = r.coins >= coinCost;
 
       openModal(
         '<h3 class="modal-title">升星预览 · ' + def.name + '</h3>' +
+        '<p class="modal-sub">当前盘缠 💰 ' + r.coins + (coinCost === 0 ? ' · 本次免费' : ' · 本次消耗 💰 ' + coinCost) + '</p>' +
         '<div class="upgrade-compare">' +
           '<div class="upgrade-col">' +
             '<div class="upgrade-label">当前 ' + "★".repeat(curStar) + '</div>' +
@@ -3256,58 +3285,27 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         renderKwHtml(kws) +
         '<div style="display:grid;grid-template-columns:1fr 1.3fr;gap:8px;">' +
           '<button class="btn btn-ghost" id="btn-up-back">返回重选</button>' +
-          '<button class="btn btn-primary" id="btn-up-confirm">确认升至 ' + nextStar + '★</button>' +
+          '<button class="btn btn-primary" id="btn-up-confirm"' + (canAfford ? '' : ' disabled') + '>' +
+            (canAfford
+              ? ('确认升至 ' + nextStar + '★' + (coinCost === 0 ? '（免费）' : '（💰' + coinCost + '）'))
+              : ('盘缠不足（需 💰' + coinCost + '）')) +
+          '</button>' +
         '</div>'
       );
-      document.getElementById("btn-up-back").onclick = () => { playSfx("card"); renderList(); };
+      document.getElementById("btn-up-back").onclick = () => { playSfx("ui_click"); renderList(); };
       document.getElementById("btn-up-confirm").onclick = () => {
+        if (r.coins < coinCost) return;
+        r.coins -= coinCost;
         target.star = nextStar;
+        upgradeCount++;
         playSfx("levelup");
-        showToast("「" + def.name + "」升至 " + target.star + "★");
+        showToast("「" + def.name + "」升至 " + target.star + "★" + (coinCost > 0 ? "（消耗 💰" + coinCost + "）" : ""));
         persistState();
-        closeModal();
-        enterExplore();
+        renderList();
       };
     };
 
     renderList();
-  }
-
-  function openCopyDeskNode() {
-    unlockCodexNode("node_copy_desk");
-    const r = store.run;
-    const copyable = r.deck.filter(c => CARD_MAP[c.id].type !== "curse");
-    if (copyable.length === 0) {
-      showToast("暂无可拓印的卡牌");
-      enterExplore();
-      return;
-    }
-    openModal(
-      '<h3 class="modal-title">拓碑抄经案 · 拓印秘卷</h3>' +
-      '<img class="dialogue-art" src="' + ASSETS.node_copy_desk + '" alt="拓碑抄经案" />' +
-      '<p class="modal-sub">择一张非诅咒牌，连同其当前星级完整拓印一份收入牌库（长按可查看详情）：</p>' +
-      '<div class="deck-grid">' +
-        copyable.map(inst => renderCardHtml(inst, {
-          upgradeRibbon: "拓印 " + (inst.star > 1 ? "★".repeat(inst.star) : "1★"),
-          dataAttr: 'data-copy-uid="' + inst.uid + '"'
-        })).join("") +
-      '</div>' +
-      '<button class="btn btn-ghost" id="btn-cancel-copy">收笔离去</button>'
-    );
-    document.querySelectorAll("[data-copy-uid]").forEach(el => {
-      const target = copyable.find(c => c.uid === el.getAttribute("data-copy-uid"));
-      if (target) bindLongPress(el, () => openCardInspect(target, { liveCombat: false }));
-      el.onclick = () => {
-        if (!target) return;
-        const star = target.star || 1;
-        addCardToDeck(target.id, star);
-        playSfx("levelup");
-        showToast("已拓印「" + CARD_MAP[target.id].name + "」" + (star > 1 ? "★".repeat(star) : "") + "！");
-        closeModal();
-        enterExplore();
-      };
-    });
-    document.getElementById("btn-cancel-copy").onclick = () => { closeModal(); enterExplore(); };
   }
 
   function openShopNode() {
@@ -3315,6 +3313,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const r = store.run;
     if (!Array.isArray(r.pouch)) r.pouch = [];
     let freeRefreshUsed = false;
+    let refreshCount = 0;
     let shopCards = [];
     let shopBlessings = [];
     let shopConsumables = [];
@@ -3323,17 +3322,25 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const discount = (hasBlessing("shang_dan_ling") ? 0.75 : 1) * (hasTalent("t_shop") ? 0.8 : 1) * tierSurcharge;
     const calcPrice = p => Math.max(6, Math.round(p * discount));
 
+    function getRefreshCost() {
+      if (!freeRefreshUsed && hasBlessing("shang_dan_ling")) return 0;
+      const base = 5 * (refreshCount + 1);
+      const mult = (hasTalent("t_shop") ? 0.7 : 1) * tierSurcharge;
+      return Math.max(3, Math.ceil(base * mult));
+    }
+
     function rollStock() {
-      shopCards = randomUnlockableCards(4).map(c => ({ card: c, bought: false, price: calcPrice(c.price) }));
       shopBlessings = shuffle(DATA.blessings.filter(b => (b.source === "shop" || b.source === "mercy") && !hasBlessing(b.id)))
-        .slice(0, 2)
+        .slice(0, 1)
         .map(b => ({ blessing: b, bought: false, price: calcPrice(b.price || 32) }));
       shopConsumables = shuffle(DATA.consumables || [])
-        .slice(0, 2)
+        .slice(0, 1)
         .map(it => {
           unlockCodexItem(it.id);
           return { item: it, bought: false, price: calcPrice(it.price || 18) };
         });
+      const cardSlots = 4 - shopBlessings.length - shopConsumables.length;
+      shopCards = randomUnlockableCards(Math.max(2, cardSlots)).map(c => ({ card: c, bought: false, price: calcPrice(c.price) }));
     }
     rollStock();
 
@@ -3387,7 +3394,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
           '</div>';
       }
 
-      const refCost = (!freeRefreshUsed && hasBlessing("shang_dan_ling")) ? 0 : (hasTalent("t_shop") ? 4 : 8);
+      const refCost = getRefreshCost();
       openModal(
         '<h3 class="modal-title">雨夜货郎</h3>' +
         '<p class="modal-sub">「书生赶路辛苦，挑些符物与文房防身罢？」 · 盘缠 💰 ' + r.coins + ' · 符囊 ' + r.pouch.length + '/' + POUCH_MAX + '</p>' +
@@ -3454,9 +3461,13 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       document.getElementById("btn-refresh-shop").onclick = () => {
         if (r.coins < refCost) return;
         r.coins -= refCost;
-        if (refCost === 0) freeRefreshUsed = true;
+        if (refCost === 0) {
+          freeRefreshUsed = true;
+        } else {
+          refreshCount++;
+        }
         rollStock();
-        playSfx("card");
+        playSfx("card_action");
         persistState();
         renderShop();
       };

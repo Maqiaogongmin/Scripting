@@ -201,7 +201,7 @@ export const GAME_DATA = {
     { id: "t_coin", name: "盘缠充裕", cost: 1, icon: "💰", desc: "开局初始盘缠 +18。" },
     { id: "t_armor", name: "正气护身", cost: 2, icon: "🛡️", desc: "每场战斗第 1 回合自动获得 3 点浩然气。" },
     { id: "t_draw", name: "过目不忘", cost: 2, icon: "📜", desc: "每场战斗第 1 回合额外抽 1 张牌。" },
-    { id: "t_shop", name: "货郎熟客", cost: 2, icon: "🏮", desc: "雨夜货郎商品享 8 折，且每次刷新便宜一半。" },
+    { id: "t_shop", name: "货郎熟客", cost: 2, icon: "🏮", desc: "雨夜货郎商品享 8 折，货架刷新费用享 7 折。" },
     { id: "t_slot", name: "书箧扩容", cost: 3, icon: "🪶", desc: "器物装备槽上限 +1 格（上限 4 格，开局默认预装 1 件）。" },
   ] as TalentDef[],
 
