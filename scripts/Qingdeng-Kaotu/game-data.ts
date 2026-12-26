@@ -1,7 +1,10 @@
 // Game data for 《青灯考途》 v0.5.0 — Chapter 1: 暮雨兰若 (Class: 儒生 · 沈青崖)
 // Route A (Dream Quest / Night of the Full Moon) EAP-calibrated balance, 36 cards, 12 enemies, 4 Nightmare tiers.
 
-export type CardType = "attack" | "action" | "equip" | "counter" | "special" | "curse"
+import { GAME_CLASSES, NEW_CLASS_CARDS, NEW_CLASS_BLESSINGS, type ClassId } from "./class-data"
+export type { ClassId }
+
+export type CardType = "attack" | "action" | "equip" | "counter" | "special" | "curse" | "mana" | "spell"
 
 export interface CardDef {
   id: string
@@ -16,7 +19,10 @@ export interface CardDef {
   secondary?: [number, number, number]
   removeOnPlay?: boolean
   keepAtStar3?: boolean
-  archetype?: "equip" | "armor" | "burst"
+  classId?: ClassId
+  costType?: "ap" | "mana" | "free"
+  tags?: string[]
+  archetype?: string
   price: number
   descTemplate: string
   effectKey: string
@@ -29,6 +35,7 @@ export interface BlessingDef {
   desc: string
   price: number
   source: "shop" | "mercy" | "demon" | "event" | "alignment"
+  classId?: ClassId
   downside?: string
 }
 
@@ -856,6 +863,7 @@ export const GAME_DATA = {
       descTemplate: "连续造成 {s} 次 {v} 点伤害（每次独立吃增伤与破绽）。",
       effectKey: "atk_multi",
     },
+    ...(NEW_CLASS_CARDS as unknown as CardDef[]),
   ] as CardDef[],
 
   blessings: [
@@ -973,6 +981,7 @@ export const GAME_DATA = {
       price: 0,
       source: "alignment",
     },
+    ...(NEW_CLASS_BLESSINGS as unknown as BlessingDef[]),
   ] as BlessingDef[],
 
   enemies: {
@@ -1633,10 +1642,13 @@ export const GAME_DATA = {
     ],
   },
 
+  classes: GAME_CLASSES,
+
   levelUpChoices: [
     { id: "equip_slot", title: "器物槽位 +1", desc: "可同时装备更多文房器物（上限 4 格）", icon: "🪶" },
     { id: "max_ap", title: "初始行动力 +1", desc: "每回合开始时获得额外 1 点行动力", icon: "🏮" },
     { id: "draw_plus", title: "每回合抽牌 +1", desc: "每回合多抽 1 张牌，运转更加流畅", icon: "📜" },
     { id: "max_hp", title: "生命上限 +6", desc: "立刻提升 6 点最大生命并回复 6 点生命", icon: "❤️" },
+    { id: "max_mana", title: "灵气上限 +3", desc: "每回合初始灵气上限永久 +3（符生/丹生专属）", icon: "✨" },
   ],
 } as const
