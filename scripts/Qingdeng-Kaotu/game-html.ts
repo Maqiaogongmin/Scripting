@@ -1986,33 +1986,39 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   }
   window.__VOICE_LINES__ = buildVoiceLinesManifest();
 
-  function playVoice(speakerId, cue, text) {
-    if (!store.soundOn || !speakerId || !cue) return;
+  function playVoice(speakerId, cue, text, onEnded) {
+    if (!store.soundOn || !speakerId || !cue) return null;
     const voiceKey = "vo_" + speakerId + "_" + cue;
     if (typeof window.__VOICE_HOOK__ === "function") {
       try { window.__VOICE_HOOK__({ key: voiceKey, speakerId, cue, text: text || "" }); } catch {}
-      return;
+      return null;
     }
     if (ASSETS && ASSETS[voiceKey]) {
       try {
         if (activeVoiceAudio) { activeVoiceAudio.pause(); activeVoiceAudio = null; }
         const audio = new Audio(ASSETS[voiceKey]);
         activeVoiceAudio = audio;
-        const restoreBgm = () => {
+        let settled = false;
+        const finish = (endedNormally) => {
+          if (settled) return;
+          settled = true;
           if (activeVoiceAudio === audio) {
             activeVoiceAudio = null;
             setBgmDuck(false);
           }
+          if (endedNormally && typeof onEnded === "function") onEnded();
         };
-        audio.addEventListener("ended", restoreBgm, { once: true });
-        audio.addEventListener("pause", restoreBgm, { once: true });
-        audio.addEventListener("error", restoreBgm, { once: true });
+        audio.addEventListener("ended", () => finish(true), { once: true });
+        audio.addEventListener("pause", () => finish(false), { once: true });
+        audio.addEventListener("error", () => finish(true), { once: true });
         setBgmDuck(true);
-        audio.play().catch(restoreBgm);
+        audio.play().catch(() => finish(true));
+        return audio;
       } catch {
         setBgmDuck(false);
       }
     }
+    return null;
   }
 
   function hideVoiceLine() {
@@ -2035,8 +2041,11 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     el.classList.add("show");
     el.onclick = hideVoiceLine;
     clearTimeout(voiceTimer);
-    voiceTimer = setTimeout(() => el.classList.remove("show"), durationMs || 3000);
-    playVoice(speakerId, cue, text);
+    const audio = playVoice(speakerId, cue, text, () => {
+      clearTimeout(voiceTimer);
+      voiceTimer = setTimeout(() => el.classList.remove("show"), 450);
+    });
+    voiceTimer = setTimeout(() => el.classList.remove("show"), audio ? Math.max(durationMs || 3000, 12000) : (durationMs || 3000));
   }
 
   let popStagger = { enemy: 0, player: 0, equip: 0, center: 0 };
@@ -6558,12 +6567,24 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const vCid = getRunClassId();
     const vLine = vCls.voiceLines && vCls.voiceLines.victoryLine;
     if (vLine) {
-      const delayMs = enemy.defeatLine ? 1650 : 320;
-      setTimeout(() => {
+      const playVictoryVoice = () => {
         if (!combat && store.run && store.run.active) {
-          showVoiceLine(vCls.name + " · 沈青崖", getVoiceSpeakerId(vCid), "victory", vLine, "player", 2400);
+          showVoiceLine(vCls.name + " · 沈青崖", getVoiceSpeakerId(vCid), "victory", vLine, "player", 2600);
         }
-      }, delayMs);
+      };
+      const prevAudio = activeVoiceAudio;
+      if (prevAudio && !prevAudio.paused && !prevAudio.ended) {
+        let fired = false;
+        const nextLine = () => {
+          if (fired) return;
+          fired = true;
+          setTimeout(playVictoryVoice, 350);
+        };
+        prevAudio.addEventListener("ended", nextLine, { once: true });
+        prevAudio.addEventListener("error", nextLine, { once: true });
+      } else {
+        setTimeout(playVictoryVoice, enemy.defeatLine ? 1650 : 320);
+      }
     }
 
     const xpTable = DATA.meta.protagonist.xpTable;
