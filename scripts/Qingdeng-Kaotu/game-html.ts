@@ -1106,7 +1106,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   <section id="screen-title" class="screen active">
     <button id="btn-sound-t" class="icon-btn title-sound-btn" aria-label="声音开关">🔊</button>
     <div class="title-header">
-      <div class="title-badge">聊斋志异 · 四职业构筑 v0.7.2</div>
+      <div class="title-badge">聊斋志异 · 四职业构筑 v0.7.3</div>
       <h1 class="title-main">青灯考途</h1>
       <div class="title-sub">第一章 · 暮雨兰若（三幕 24 遭遇 · 含隐藏地宫）</div>
     </div>
@@ -4657,7 +4657,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     }
 
     let baseAp = r.maxAp
-      + (combat.turn === 1 && getRunClassId() === "rusheng" ? 1 : 0)
+      + (combat.turn === 1 && (getRunClassId() === "rusheng" || getRunClassId() === "jiansheng") ? 1 : 0)
       + (hasBlessing("canpo_liandeng") ? 1 : 0)
       + (hasBlessing("xie_shen_qi") ? 1 : 0)
       + (hasBlessing("bl_js_blood_oath") ? 1 : 0)
@@ -5818,11 +5818,12 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
           } else if (combat.activeCounter && (combat.activeCounter.kind === "dodge_draw" || combat.activeCounter.kind === "dodge_strike" || combat.activeCounter.kind === "spell_chill")) {
             const ac = combat.activeCounter;
             combat.activeCounter = null;
-            dmg = 0;
+            const mitigated = ac.kind === "spell_chill" ? dmg : Math.min(dmg, 10);
+            dmg = Math.max(0, dmg - mitigated);
             playSfx("counter");
             spawnRingVfx(document.getElementById("player-bar"), "#6ee0b2");
             spawnCounterBeam();
-            floatPop(ac.kind === "spell_chill" ? "❄️ 奇门移咒！" : "🗡️ 巧劲反制！", "#a6ecff", "player");
+            floatPop(ac.kind === "spell_chill" ? "❄️ 奇门移咒！" : (dmg === 0 ? "🗡️ 巧劲反制！" : "🗡️ 巧劲抵挡 " + mitigated), "#a6ecff", "player");
             renderCombat();
             await wait(150);
             if (!combat || combat.id !== cid) return;
@@ -5837,7 +5838,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
               if (combat.enemyHp > 0) applyEnemyChill(ac.chill || 2);
             }
             renderCombat();
-            return;
+            if (dmg === 0 || combat.enemyHp <= 0) return;
           } else if (combat.activeCounter && combat.activeCounter.kind === "armor_poison") {
             const ac = combat.activeCounter;
             combat.activeCounter = null;

@@ -56,13 +56,13 @@ export const GAME_CLASSES = {
     "name": "剑生",
     "title": "剑生 · 沈青崖",
     "archetypeLine": "惊鸿连击 / 踏雪闪避 / 残锋流血",
-    "desc": "高行动力、快节奏的游侠剑客，凭连击过牌、身法闪避与流血穿心制胜。",
+    "desc": "灵动敏捷的游侠剑客，首回合额外 +1 行动力，凭 0 费连击、身法闪避与流血穿心制胜。",
     "art": "char_jiansheng",
     "hurtArt": "char_jiansheng_hurt",
     "badgeArt": "icon_class_jiansheng",
     "themeColor": "#79e5b9",
-    "initHp": 30,
-    "initAp": 2,
+    "initHp": 32,
+    "initAp": 1,
     "initMana": 0,
     "initDraw": 3,
     "initMaxHand": 7,
@@ -154,7 +154,7 @@ export const GAME_CLASSES = {
     "hurtArt": "char_dansheng_hurt",
     "badgeArt": "icon_class_dansheng",
     "themeColor": "#c39bff",
-    "initHp": 36,
+    "initHp": 32,
     "initAp": 1,
     "initMana": 6,
     "initDraw": 3,
@@ -309,17 +309,17 @@ export const NEW_CLASS_CARDS = [
     "name": "游侠剑鞘",
     "type": "equip",
     "classId": "jiansheng",
-    "costType": "free",
+    "costType": "ap",
     "art": "card_js_scabbard",
     "maxStar": 3,
     "cost": [
-      0,
-      0,
+      1,
+      1,
       0
     ],
     "values": [
       1,
-      1,
+      2,
       2
     ],
     "price": 18,
@@ -329,7 +329,7 @@ export const NEW_CLASS_CARDS = [
     "starter": true,
     "secondary": [
       0,
-      1,
+      0,
       1
     ]
   },
@@ -352,7 +352,7 @@ export const NEW_CLASS_CARDS = [
       10
     ],
     "price": 18,
-    "descTemplate": "反制：敌方下次攻击无效，反击 {v} 点伤害并抽 {s} 张牌。",
+    "descTemplate": "反制：敌方下次攻击抵挡最多 10 点伤害，反击 {v} 点伤害并抽 {s} 张牌。",
     "effectKey": "counter_dodge_draw",
     "archetype": "dodge",
     "starter": true,
@@ -445,13 +445,13 @@ export const NEW_CLASS_CARDS = [
     "name": "连珠快剑",
     "type": "attack",
     "classId": "jiansheng",
-    "costType": "free",
+    "costType": "ap",
     "art": "card_js_rapid_sword",
     "maxStar": 3,
     "cost": [
-      0,
-      0,
-      0
+      1,
+      1,
+      1
     ],
     "values": [
       2,
@@ -677,9 +677,9 @@ export const NEW_CLASS_CARDS = [
       0
     ],
     "values": [
-      5,
-      8,
-      12
+      4,
+      6,
+      9
     ],
     "price": 22,
     "descTemplate": "造成 {v} 点伤害；若当前拥有「闪避」，额外造成 {s} 点穿刺伤害。",
@@ -687,9 +687,9 @@ export const NEW_CLASS_CARDS = [
     "archetype": "dodge",
     "unlockable": true,
     "secondary": [
+      3,
       4,
-      6,
-      8
+      6
     ]
   },
   {
@@ -847,9 +847,9 @@ export const NEW_CLASS_CARDS = [
     "archetype": "bleed",
     "unlockable": true,
     "secondary": [
+      2,
       3,
-      4,
-      4
+      3
     ]
   },
   {
@@ -2125,7 +2125,7 @@ export const NEW_CLASS_CARDS = [
     "values": [
       2,
       2,
-      3
+      2
     ],
     "price": 24,
     "descTemplate": "使敌方所有负面状态（墨毒/灼烧/破绽）层数 ×{v}，并抽 {s} 张牌。（移除）",
@@ -2133,9 +2133,9 @@ export const NEW_CLASS_CARDS = [
     "archetype": "brew",
     "unlockable": true,
     "secondary": [
+      0,
       1,
-      2,
-      2
+      1
     ],
     "removeOnPlay": true
   },
@@ -2180,14 +2180,14 @@ export const NEW_CLASS_CARDS = [
     "art": "card_ds_fetch_potion",
     "maxStar": 3,
     "cost": [
-      2,
-      2,
-      1
+      3,
+      3,
+      2
     ],
     "values": [
+      1,
       2,
-      2,
-      3
+      2
     ],
     "price": 20,
     "descTemplate": "从牌堆检索 {v} 张「药剂」牌置入手牌。",
@@ -2568,14 +2568,14 @@ export const NEW_CLASS_CARDS = [
     "art": "card_ds_desperate",
     "maxStar": 3,
     "cost": [
-      4,
-      4,
-      3
+      5,
+      5,
+      4
     ],
     "values": [
-      1,
-      1.5,
-      2
+      0.8,
+      1.2,
+      1.5
     ],
     "price": 26,
     "descTemplate": "造成等同（最大生命 - 当前生命）×{v} 的穿刺伤害（至少 {s} 点）。",
@@ -2655,9 +2655,9 @@ export const NEW_CLASS_CARDS = [
       3
     ],
     "values": [
-      4,
-      6,
-      9
+      3,
+      5,
+      7
     ],
     "price": 24,
     "descTemplate": "药剂：本场战斗生命上限 +{v}，并回复 {s} 点生命。（移除）",
@@ -2665,9 +2665,9 @@ export const NEW_CLASS_CARDS = [
     "archetype": "shadow",
     "unlockable": true,
     "secondary": [
-      6,
-      9,
-      13
+      4,
+      7,
+      10
     ],
     "removeOnPlay": true,
     "tags": [
