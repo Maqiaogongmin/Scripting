@@ -757,13 +757,14 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   100% { opacity: 0; transform: translate(-50%, -50%) scale(2.8); }
 }
 .vfx-spark {
-  position: fixed; width: 7px; height: 7px; border-radius: 999px;
+  position: fixed; width: 7px; height: 7px; border-radius: 50%;
+  margin: -3.5px 0 0 -3.5px;
   pointer-events: none; z-index: 49;
   animation: sparkFly 0.42s ease-out forwards;
 }
 @keyframes sparkFly {
-  0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.2); }
+  from { box-shadow: var(--start); opacity: 1; }
+  to { box-shadow: var(--end); opacity: 0; }
 }
 .vfx-beam {
   position: fixed; width: 10px; border-radius: 999px;
@@ -2149,19 +2150,27 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     vfx.appendChild(wrap);
     setTimeout(() => wrap.remove(), 380);
 
+    // Draw all eight sparks as circular shadows so WebKit needs only one animation per hit.
+    const sparks = document.createElement("div");
+    sparks.className = "vfx-spark";
+    // Keep the shadow source outside the burst so its box never clips a spark.
+    const offset = 100;
+    sparks.style.left = (cx - offset) + "px";
+    sparks.style.top = cy + "px";
+    const from = [], to = [];
     for (let i = 0; i < 8; i++) {
-      const sp = document.createElement("div");
-      sp.className = "vfx-spark";
-      sp.style.left = cx + "px";
-      sp.style.top = cy + "px";
-      sp.style.background = i % 2 === 0 ? c1 : "#ffe8b6";
+      const color = i % 2 === 0 ? c1 : "#ffe8b6";
       const a = (Math.PI * 2 * i) / 8 + Math.random() * 0.4;
       const dist = 36 + Math.random() * 44;
-      sp.style.setProperty("--dx", Math.round(Math.cos(a) * dist) + "px");
-      sp.style.setProperty("--dy", Math.round(Math.sin(a) * dist) + "px");
-      vfx.appendChild(sp);
-      setTimeout(() => sp.remove(), 440);
+      const dx = Math.round(Math.cos(a) * dist);
+      const dy = Math.round(Math.sin(a) * dist);
+      from.unshift(offset + "px 0 0 0 " + color);
+      to.unshift((offset + dx) + "px " + dy + "px 0 -2.8px " + color);
     }
+    sparks.style.setProperty("--start", from.join(","));
+    sparks.style.setProperty("--end", to.join(","));
+    vfx.appendChild(sparks);
+    setTimeout(() => sparks.remove(), 440);
   }
 
   function spawnRingVfx(targetEl, color) {
