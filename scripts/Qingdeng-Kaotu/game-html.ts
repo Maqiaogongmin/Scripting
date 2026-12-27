@@ -1,4 +1,4 @@
-// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》 v0.7.1
+// Complete vertical-portrait WebView HTML/CSS/JS builder for 《青灯考途》
 
 export function buildGameHtml(params: {
   assets: Record<string, string>
@@ -2745,6 +2745,14 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     };
   }
 
+  function blockLethal(damage) {
+    if (!combat.operaDoll || damage < store.run.hp) return false;
+    combat.operaDoll = false;
+    playSfx("counter");
+    floatPop("🎭 替身挡下致命伤", "#ffe8b6", "player");
+    return true;
+  }
+
   async function useConsumableInCombat(pouchIdx) {
     const r = store.run;
     if (!combat || combat.busy || !r || !r.pouch || !r.pouch[pouchIdx]) return;
@@ -2811,13 +2819,14 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     } else if (it.effectKey === "osmanthus_dew") {
       r.hp = Math.min(r.maxHp, r.hp + 12);
       combat.nextTurnDrawPenalty = 0;
+      combat.cleansed = true;
       combat.freshDrawUids = {};
       drawCards(2);
       playSfx("heal");
       spawnRingVfx(document.getElementById("player-bar"), "#ffe7a3");
       floatPop("🍶 +12血 抽2", "#ffe7a3", "player");
     } else if (it.effectKey === "opera_doll") {
-      combat.substitute = true;
+      combat.operaDoll = true;
       gainPlayerArmor(15);
       playSfx("sfx_c2_opera_gong");
       spawnRingVfx(document.getElementById("player-bar"), "#ffe8b6");
@@ -2871,7 +2880,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   }
 
   function countPaperCurseInHand() {
-    if (!combat) return 0;
+    if (!combat || combat.cleansed) return 0;
     let c = 0;
     combat.hand.forEach(h => { if (h.id === "zhaohun_zhiqian") c++; });
     return c;
@@ -3146,6 +3155,17 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     return act1.concat(act2, act3);
   }
 
+  function difficulty(chapter, tier) {
+    const mode = DATA.nightmares[tier];
+    const curse = chapter === 2 ? "c2_curse_wine" : "wangnian";
+    return {
+      name: chapter === 2 ? mode.name.replace("兰若", "柳府") : mode.name,
+      desc: (chapter === 2 ? mode.desc.replace("兰若古刹", "柳家大宅") : mode.desc)
+        .replace("{hp}", mode.hpBonus).replace("{curse}", CARD_MAP[curse].name),
+      curse: tier >= 2 ? curse : null
+    };
+  }
+
   function startChapter2Run(carryOver) {
     const prev = carryOver ? store.run : null;
     const cid = prev ? prev.classId : getSelectedClassId();
@@ -3182,13 +3202,14 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         store.meta.unlockedCards[c.id] = true;
         deck.push({ uid: nextUid(), id: c.id, star: idx < 2 ? 2 : 1 });
       });
-      if (tier >= 2) deck.push({ uid: nextUid(), id: "c2_curse_wine", star: 1 });
+      const curse = difficulty(2, tier).curse;
+      if (curse) deck.push({ uid: nextUid(), id: curse, star: 1 });
       const initHp = cls.initHp + 18 + (hasTalent("t_hp") ? 6 : 0);
       const initCoins = cls.initCoins + 45 + (hasTalent("t_coin") ? 12 : 0);
       const initSlots = Math.min(4, cls.initEquipSlots + 1 + (hasTalent("t_slot") ? 1 : 0));
       const starterEq = deck.find(c => CARD_MAP[c.id] && CARD_MAP[c.id].type === "equip");
       const blPool = (DATA.blessings || []).filter(b => (!b.classId || b.classId === cid) && !String(b.id).startsWith("bl_c2_"));
-      const starterBlessing = blPool.length > 0 ? [blPool[Math.floor(Math.random() * blPool.length)].id] : [];
+      const starterBlessing = blPool[Math.floor(Math.random() * blPool.length)];
       unlockCodexItem("item_c2_osmanthus_dew");
       store.run = {
         active: true,
@@ -3211,7 +3232,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         deck: deck,
         preEquipped: starterEq ? [starterEq.uid] : [],
         pouch: ["item_c2_osmanthus_dew"],
-        blessings: starterBlessing,
+        blessings: [],
         flags: {},
         skillCd: cls.skillCooldown,
         pageQueue: queue,
@@ -3222,6 +3243,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         wellFreeUsed: false,
         slotBought: false
       };
+      if (starterBlessing) grantBlessing(starterBlessing.id);
     }
     persistState();
     playSfx("sfx_c2_doors_open");
@@ -3240,9 +3262,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       store.meta.unlockedCards[id] = true;
       return { uid: nextUid(), id: id, star: 1 };
     });
-    if (tier >= 2) {
-      deck.push({ uid: nextUid(), id: "wangnian", star: 1 });
-    }
+    const curse = difficulty(1, tier).curse;
+    if (curse) deck.push({ uid: nextUid(), id: curse, star: 1 });
     const initHp = cls.initHp + (hasTalent("t_hp") ? 6 : 0);
     const initCoins = cls.initCoins + (hasTalent("t_coin") ? 12 : 0);
     const initSlots = Math.min(4, cls.initEquipSlots + (hasTalent("t_slot") ? 1 : 0));
@@ -4650,7 +4671,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       '<h3 class="modal-title">' + endingDef.name + '</h3>' +
       '<img class="dialogue-art" src="' + (ASSETS[endingDef.art] || ASSETS.char_scholar) + '" alt="' + endingDef.name + '" />' +
       '<div class="dialogue-text">' +
-        '沈青崖安然走出兰若古刹（' + DATA.nightmares[r.tier || 0].name + '）。<br>' +
+        '沈青崖安然走出兰若古刹（' + difficulty(r.chapter, r.tier || 0).name + '）。<br>' +
         '最终等级 <strong>Lv.' + r.level + '</strong>，仁心 <strong>' + r.renxin + '</strong>，执念 <strong>' + r.zhinian + '</strong>，牌库 <strong>' + r.deck.length + '</strong> 张，机缘 <strong>' + r.blessings.length + '</strong> 件。<br><br>' +
         '获得 <strong>✦ ' + gainedSparks + ' 点青灯星火</strong>' + (bonusSparks > 0 ? '（含地宫秘首奖励 +' + bonusSparks + '）' : '') + '，结局绘卷已收入《兰若志异录》！' +
       '</div>' +
@@ -4703,7 +4724,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       '<h3 class="modal-title">' + endingDef.name + '</h3>' +
       '<img class="dialogue-art" src="' + (ASSETS[endingDef.art] || ASSETS.bg_c2_11_ending_dawn_gate) + '" alt="' + endingDef.name + '" />' +
       '<div class="dialogue-text">' +
-        '第二章《纸郎归家》已落幕（' + DATA.nightmares[r.tier || 0].name + '）。<br>' +
+        '第二章《纸郎归家》已落幕（' + difficulty(r.chapter, r.tier || 0).name + '）。<br>' +
         '最终等级 <strong>Lv.' + r.level + '</strong>，仁心 <strong>' + r.renxin + '</strong>，执念 <strong>' + r.zhinian + '</strong>，牌库 <strong>' + r.deck.length + '</strong> 张，机缘 <strong>' + r.blessings.length + '</strong> 件。<br><br>' +
         '获得 <strong>✦ ' + gainedSparks + ' 点青灯星火</strong>' + (bonusSparks > 0 ? '（含结局奖励 +' + bonusSparks + '）' : '') + '，绘卷已收入《兰若志异录》！' +
       '</div>' +
@@ -4721,14 +4742,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     unlockCodexEnemy(enemyId);
 
     const tier = r.tier || 0;
-    const actIdx = Math.max(0, Math.min(2, (r.act || 1) - 1));
-    const hpTable = [
-      [1.00, 1.00, 1.00],
-      [1.20, 1.32, 1.44],
-      [1.35, 1.52, 1.70],
-      [1.40, 1.56, 1.72]
-    ];
-    const hpMult = hpTable[Math.min(3, tier)][actIdx];
+    const hpMult = 1 + DATA.nightmares[tier].hpBonus / 100;
     const isHard = !!(baseEnemy.isBoss || baseEnemy.isElite);
     const atkBonus = tier === 1 ? (isHard ? 2 : 1) : (tier === 2 ? (isHard ? 4 : 2) : (tier >= 3 ? (isHard ? 4 : 3) : 0));
     const chargeBonus = tier === 1 ? 2 : (tier === 2 ? 3 : (tier >= 3 ? 4 : 0));
@@ -4918,14 +4932,16 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     }
     applyEnemyVuln(2);
     if (combat.enemy.passiveId === "wenkui_ink" && combat.enemyHp > 0) {
-      combat.enemyHp = Math.max(0, combat.enemyHp - 8);
-      floatPop("💥 破招穿刺 -8", "#ffad66", "enemy");
+      const hit = veilDamage(8);
+      combat.enemyHp = Math.max(0, combat.enemyHp - hit);
+      floatPop("💥 破招穿刺 -" + hit, "#ffad66", "enemy");
     }
     if (combat.enemy.passiveId === "c2_xie_passive" && combat.enemyHp > 0) {
       combat.xieArmorPenalty = (combat.xieArmorPenalty || 0) + 15;
       combat.enemyArmor = Math.max(0, combat.enemyArmor - 15);
-      combat.enemyHp = Math.max(0, combat.enemyHp - 12);
-      floatPop("💥 破招碎甲 -15甲 -12血", "#ffad66", "enemy");
+      const hit = veilDamage(12);
+      combat.enemyHp = Math.max(0, combat.enemyHp - hit);
+      floatPop("💥 破招碎甲 -15甲 -" + hit + "血", "#ffad66", "enemy");
     }
   }
 
@@ -5192,6 +5208,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const r = store.run;
     combat.turn++;
     combat.substitute = false;
+    combat.operaDoll = false;
+    combat.cleansed = false;
     syncChargeForCurrentIntent();
 
     if (combat.turn > 1) {
@@ -5295,6 +5313,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     }
 
     let drawN = r.drawCount + (hasBlessing("bl_js_blood_oath") ? 1 : 0) + (combat.nextTurnBonusDraw || 0);
+    drawN -= combat.nextTurnDrawPenalty || 0;
+    combat.nextTurnDrawPenalty = 0;
     combat.nextTurnBonusDraw = 0;
     if (combat.turn === 1) {
       if (hasTalent("t_draw")) drawN += 1;
@@ -5316,11 +5336,17 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       const curseCard = { uid: nextUid(), id: "wangnian", star: 1, temp: true };
       combat.hand.push(curseCard);
       combat.freshDrawUids[curseCard.uid] = true;
+      triggerInkCharm();
       floatPop("🔥 赤魅塞入妄念", "#ff8ab5", "player");
     }
 
+    if (checkEnemyDefeated()) return;
     playSfx("card");
     renderCombat();
+  }
+
+  function veilDamage(amount) {
+    return hasBlessing("bl_c2_blood_veil") ? Math.ceil(amount * 1.3) : amount;
   }
 
   function dealDamageToEnemy(amount, pierce, label, opts) {
@@ -5329,9 +5355,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (opts && opts.isAttack && hasBlessing("bl_js_sword_train")) {
       dmg += 1;
     }
-    if (hasBlessing("bl_c2_blood_veil") && store.run && store.run.hp < store.run.maxHp * 0.5) {
-      dmg = Math.ceil(dmg * 1.3);
-    }
+    dmg = veilDamage(dmg);
     if (hasBlessing("bl_c2_silver_hairpin") && combat.cardsPlayedThisTurn === 1 && !pierce) {
       pierce = true;
     }
@@ -5430,7 +5454,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       combat.fanNextAtkBonus = (combat.fanNextAtkBonus || 0) + 2;
       floatPop("🪭 落第妒心 +6甲 下击+2", "#a7ddf5", "enemy");
     }
-    if (pid === "c2_mirror_reflect" && hadArmor && opts && opts.isAttack && combat.enemyHp > 0) {
+    if (pid === "c2_mirror_reflect" && hadArmor && opts && opts.isAttack && combat.enemyHp > 0 && !blockLethal(3)) {
       store.run.hp = Math.max(0, store.run.hp - 3);
       triggerPlayerHitVfx();
       floatPop("🪞 铜镜反伤 -3血", "#ff8d7a", "player");
@@ -5618,9 +5642,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     // Redthread recoil on attack played
     if (def.type === "attack") {
       const rtCount = combat.hand.filter(c => c.id === "c2_curse_redthread").length;
-      if (rtCount > 0) {
-        const mult = (combat.enemy && combat.enemy.passiveId === "c2_matriarch_passive") ? 2 : 1;
-        const rtDmg = rtCount * 2 * mult;
+      const rtDmg = rtCount * (combat.enemy.passiveId === "c2_matriarch_passive" ? 4 : 2);
+      if (!combat.cleansed && rtDmg > 0 && !blockLethal(rtDmg)) {
         store.run.hp = Math.max(0, store.run.hp - rtDmg);
         triggerPlayerHitVfx();
         floatPop("🩸 红线缠指 -" + rtDmg, "#ff7a99", "player");
@@ -5634,7 +5657,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (combat.cardsPlayedThisTurn === 3 && hasBlessing("bl_c2_plum_tassel") && combat.enemyHp > 0) {
       dealDamageToEnemy(7, true, "梅园剑穗");
     }
-    if (def.effectKey === "c2_curse_wine") {
+    if (def.effectKey === "c2_curse_wine" && !combat.cleansed) {
       combat.nextTurnDrawPenalty = (combat.nextTurnDrawPenalty || 0) + 1;
       floatPop("🍶 饮下迷酒（下回合抽-1）", "#deb8ff", "player");
     } else if (def.effectKey === "c2_curse_failed_scroll") {
@@ -6331,7 +6354,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       } else if (pid === "ink_leech" && def.type === "action") {
         combat.enemyHp = Math.min(combat.enemyMaxHp, combat.enemyHp + 2);
         floatPop("噬墨 +2血", "#8ef0c9", "enemy");
-      } else if (pid === "fox_charm" && combat.cardsPlayedThisTurn >= 4) {
+      } else if (pid === "fox_charm" && combat.cardsPlayedThisTurn >= 4 && (combat.armor > 0 || !blockLethal(1))) {
         if (combat.armor > 0) combat.armor--;
         else {
           store.run.hp = Math.max(0, store.run.hp - 1);
@@ -6339,7 +6362,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         }
         floatPop("魅香 -1", "#ff9cd6", "player");
         if (store.run.hp <= 0) { onPlayerDefeated(); return; }
-      } else if (pid === "c2_lantern_smoke" && combat.cardsPlayedThisTurn > 4) {
+      } else if (pid === "c2_lantern_smoke" && combat.cardsPlayedThisTurn > 4 && !blockLethal(3)) {
         store.run.hp = Math.max(0, store.run.hp - 3);
         triggerPlayerHitVfx();
         floatPop("🏮 胭脂灯烟 -3血", "#ff8d7a", "player");
@@ -6383,12 +6406,13 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     let totalHandCurses = 0;
     combat.hand.forEach(c => {
       if (CARD_MAP[c.id] && CARD_MAP[c.id].type === "curse") totalHandCurses++;
+      if (combat.cleansed) return;
       if (c.id === "wangnian" || c.id === "c2_curse_wine") curseDmg += 3;
       if (c.id === "c2_curse_failed_scroll") failedScrolls++;
     });
     if (hasBlessing("bl_c2_begonia_lamp")) curseDmg = 0;
     if (combat.enemy && combat.enemy.passiveId === "c2_matriarch_passive") curseDmg *= 2;
-    if (curseDmg > 0) {
+    if (curseDmg > 0 && !blockLethal(curseDmg)) {
       r.hp = Math.max(0, r.hp - curseDmg);
       playSfx("curse");
       triggerPlayerHitVfx();
@@ -6428,6 +6452,12 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     await executeEnemyTurn();
   }
 
+  function triggerInkCharm(count = 1) {
+    if (!count || !hasBlessing("bl_c2_ink_charm")) return;
+    gainPlayerArmor(5 * count);
+    if (combat.enemyHp > 0) dealDamageToEnemy(5 * count, true, "避墨符反噬");
+  }
+
   async function executeEnemyTurn() {
     if (!combat) return;
     const cid = combat.id;
@@ -6444,11 +6474,13 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
 
     if (combat.enemy.passiveId === "bride_curse" && combat.turn % 2 === 0) {
       combat.drawPile.push({ uid: nextUid(), id: "zhaohun_zhiqian", star: 1, temp: true });
+      triggerInkCharm();
       floatPop("冥婚 +1纸钱", "#deb8ff", "player");
     }
     if (combat.enemy.passiveId === "c2_accountant_tax" && combat.turn % 2 === 0) {
       combat.enemyStr = (combat.enemyStr || 0) + 1;
       combat.discardPile.push({ uid: nextUid(), id: "c2_curse_failed_scroll", star: 1, temp: true });
+      triggerInkCharm();
       floatPop("🧮 利滚利 +1力 +落榜朱卷", "#deb8ff", "enemy");
     }
     if (combat.enemy.id === "c2_ruyan" && combat.enemyPhase === 1 && combat.turn % 2 === 0) {
@@ -6457,13 +6489,11 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       } else {
         combat.discardPile.push({ uid: nextUid(), id: "c2_curse_wine", star: 1, temp: true });
         floatPop("🍷 合卺迷酒 +1", "#deb8ff", "player");
-        if (hasBlessing("bl_c2_ink_charm")) {
-          gainPlayerArmor(5);
-          if (combat.enemyHp > 0) dealDamageToEnemy(5, true, "避墨符反噬");
-        }
+        triggerInkCharm();
       }
     }
 
+    if (checkEnemyDefeated()) return;
     const intent = getCurrentIntent();
     let firstHitUsed = false;
 
@@ -6484,8 +6514,9 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       const isNonAtk = (intent.type === "armor" || intent.type === "curse" || intent.type === "curse_paper" || intent.type === "heal");
       const isAnyAtk = (intent.type === "attack" || intent.type === "multi_attack" || intent.type === "charge");
 
-      if (isAnyAtk && combat.substitute) {
-        combat.substitute = false;
+      if ((isAnyAtk && combat.substitute) || (intent.type === "charge" && combat.operaDoll)) {
+        if (combat.substitute) combat.substitute = false;
+        else combat.operaDoll = false;
         playSfx("counter");
         spawnRingVfx(document.getElementById("player-bar"), "#ffe8b6");
         floatPop("🎎 替身代劫！完全抵挡", "#ffe8b6", "player");
@@ -6629,6 +6660,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
             }
           }
           if (rem > 0) {
+            if (blockLethal(rem)) { renderCombat(); return; }
             r.hp = Math.max(0, r.hp - rem);
             playSfx("player_hit");
             triggerPlayerHitVfx();
@@ -6646,10 +6678,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
                     combat.discardPile.push(curseCard);
                   }
                   floatPop("🩸 密针锁肉 +红线缠指", "#ff7a99", "player");
-                  if (hasBlessing("bl_c2_ink_charm")) {
-                    gainPlayerArmor(5);
-                    if (combat.enemyHp > 0) dealDamageToEnemy(5, true, "避墨符反噬");
-                  }
+                  triggerInkCharm();
                 }
               }
             }
@@ -6702,10 +6731,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
             combat.drawPile.push({ uid: nextUid(), id: cidCard, star: 1, temp: true });
             added++;
           }
-          if (added > 0 && hasBlessing("bl_c2_ink_charm")) {
-            gainPlayerArmor(5 * added);
-            if (combat.enemyHp > 0) dealDamageToEnemy(5 * added, true, "避墨符反噬");
-          }
+          triggerInkCharm(added);
           playSfx("curse");
           spawnRingVfx(document.getElementById("enemy-card-wrap"), "#b884eb");
           if (added > 0 && CARD_MAP[cidCard]) floatPop("🌀 " + CARD_MAP[cidCard].name + " +" + added, "#deb8ff", "player");
@@ -7114,13 +7140,14 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     });
 
     const subPill = document.getElementById("sub-pill");
-    if (combat.substitute) {
+    if (combat.substitute || combat.operaDoll) {
+      const doll = CONSUMABLE_MAP.item_c2_opera_doll;
       subPill.style.display = "inline-block";
       subPill.onclick = () => openInfoInspect({
-        icon: "🎎", title: "替身纸偶 · 护佑中",
-        art: "item_paper_substitute", squareArt: true,
+        icon: "🎎", title: (combat.substitute ? "替身纸偶" : doll.name) + " · 护佑中",
+        art: combat.substitute ? "item_paper_substitute" : doll.art, squareArt: true,
         badges: ["本回合有效"],
-        body: GLOSSARY["替身"]
+        body: [combat.substitute && GLOSSARY["替身"], combat.operaDoll && doll.desc].filter(Boolean).join(" ")
       });
     } else {
       subPill.style.display = "none";
@@ -7304,8 +7331,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (hasBlessing("bl_js_treasure_bag")) {
       r.coins += 10;
     }
-    if (hasBlessing("bl_ds_shadow_heart") || hasBlessing("bl_c2_begonia_lamp")) {
-      r.hp = Math.min(r.maxHp, r.hp + 6);
+    for (const id of ["bl_ds_shadow_heart", "bl_c2_begonia_lamp"]) {
+      if (hasBlessing(id)) r.hp = Math.min(r.maxHp, r.hp + 6);
     }
     if (hasBlessing("bl_c2_abacus")) {
       r.coins += 12;
@@ -7829,8 +7856,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         (locked ? '🔒 ' : '') + (n.tier === 0 ? '常世' : '劫数' + n.tier) +
       '</div>';
     }).join("");
-    const rawTierDesc = DATA.nightmares[store.meta.selectedTier || 0].desc;
-    document.getElementById("tier-desc").textContent = selChapter === 2 ? rawTierDesc.replace("兰若古刹", "柳家大宅") : rawTierDesc;
+    document.getElementById("tier-desc").textContent = difficulty(selChapter, store.meta.selectedTier || 0).desc;
 
     pillsEl.querySelectorAll("[data-tier]").forEach(el => {
       el.onclick = () => {
