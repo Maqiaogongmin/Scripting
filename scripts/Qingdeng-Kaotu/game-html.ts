@@ -49,13 +49,13 @@ img { -webkit-user-drag: none; -webkit-touch-callout: none; }
 button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-btn, .end-turn-btn,
 .choice-btn, .tier-pill, .blessing-chip, .status-chip, .equip-pill, .equip-empty,
 .counter-pill, .pouch-pill, .ap-badge, .armor-badge, .pile-pill, .enemy-intent, .enc-card,
-.card-item, .stat-pill, .codex-locked-ph { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 42%, rgba(44,62,72,0.55), rgba(10,16,20,0.94)); color: rgba(212,202,175,0.45); font-size: 24px; }
+.card-item, .stat-pill, .codex-tab, .codex-tile {
+  touch-action: manipulation; -webkit-touch-callout: none;
+}
+.codex-locked-ph { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 42%, rgba(44,62,72,0.55), rgba(10,16,20,0.94)); color: rgba(212,202,175,0.45); font-size: 24px; }
 .codex-ch-pills { display: flex; gap: 6px; margin: 0 0 10px; }
 .codex-ch-pill { flex: 1; padding: 5px 8px; border-radius: 8px; border: 1px solid rgba(212,188,136,0.22); background: rgba(16,25,30,0.65); color: rgba(232,223,200,0.75); font-size: 12px; }
 .codex-ch-pill.active { background: rgba(212,175,105,0.22); border-color: rgba(232,196,125,0.65); color: #f6e7c5; font-weight: 600; }
-.codex-tab, .codex-tile {
-  touch-action: manipulation; -webkit-touch-callout: none;
-}
 #app {
   position: relative; width: 100%; height: 100%; overflow: hidden;
   display: flex; flex-direction: column;
@@ -947,6 +947,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   border: 1px solid rgba(224,190,124,0.26);
 }
 .talent-row.active { border-color: #79e5b9; background: rgba(24,52,46,0.88); }
+.talent-row .btn { flex-shrink: 0; white-space: nowrap; }
 
 /* Upgrade Badge & Compare Modal */
 .card-up-ribbon {
@@ -1116,7 +1117,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       <div id="title-chapter-sub" class="title-sub">第一章 · 暮雨兰若</div>
     </div>
 
-    <div id="chapter-pills" class="tier-pills" style="margin-bottom:4px;"></div>
+    <div id="chapter-pills" class="tier-pills" style="width:100%;max-width:348px;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:4px;"></div>
     <div id="class-strip" class="class-strip"></div>
     <div class="hero-card">
       <img id="title-hero-img" class="hero-portrait" alt="沈青崖" />
@@ -1397,6 +1398,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       sparks: 0,
       talents: {},
       maxClearedTier: -1,
+      maxClearedTierCh2: -1,
       selectedTier: 0
     },
     run: null,
@@ -1906,6 +1908,9 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
           if (!store.meta.unlockedNodes) store.meta.unlockedNodes = {};
           if (typeof store.meta.maxClearedTier !== "number") {
             store.meta.maxClearedTier = store.meta.runsCompleted > 0 ? 0 : -1;
+          }
+          if (typeof store.meta.maxClearedTierCh2 !== "number") {
+            store.meta.maxClearedTierCh2 = -1;
           }
           if (typeof store.meta.selectedTier !== "number") store.meta.selectedTier = 0;
           store.run = parsed.run || null;
@@ -3145,7 +3150,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const prev = carryOver ? store.run : null;
     const cid = prev ? prev.classId : getSelectedClassId();
     const cls = DATA.classes[cid] || DATA.classes.rusheng;
-    const tier = prev ? (prev.tier || 0) : (store.meta.selectedTier || 0);
+    const maxCh2Unlocked = Math.min(3, (store.meta.maxClearedTierCh2 ?? -1) + 1);
+    const tier = prev ? (prev.tier || 0) : Math.min(maxCh2Unlocked, store.meta.selectedTier || 0);
     const queue = createChapter2Queue();
     const table = [queue.shift(), queue.shift(), queue.shift()];
     unlockCodexScene("bg_c2_01_misty_road");
@@ -4686,8 +4692,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const gainedSparks = 4 + (r.tier || 0) * 2 + (bonusSparks || 0);
     store.meta.sparks = (store.meta.sparks || 0) + gainedSparks;
     store.meta.runsCompleted++;
-    if ((r.tier || 0) > (store.meta.maxClearedTier ?? -1)) {
-      store.meta.maxClearedTier = r.tier || 0;
+    if ((r.tier || 0) > (store.meta.maxClearedTierCh2 ?? -1)) {
+      store.meta.maxClearedTierCh2 = r.tier || 0;
     }
     r.active = false;
     persistState();
@@ -7811,7 +7817,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const artProg = countUnlockedArtworks();
     document.getElementById("btn-codex").textContent = "📖 志异录 (" + artProg.count + "/" + artProg.total + ")";
 
-    const maxUnlocked = Math.min(3, (store.meta.maxClearedTier ?? -1) + 1);
+    const clearedForCh = selChapter === 2 ? (store.meta.maxClearedTierCh2 ?? -1) : (store.meta.maxClearedTier ?? -1);
+    const maxUnlocked = Math.min(3, clearedForCh + 1);
     if ((store.meta.selectedTier || 0) > maxUnlocked) store.meta.selectedTier = 0;
 
     const pillsEl = document.getElementById("tier-pills");
@@ -7822,12 +7829,13 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         (locked ? '🔒 ' : '') + (n.tier === 0 ? '常世' : '劫数' + n.tier) +
       '</div>';
     }).join("");
-    document.getElementById("tier-desc").textContent = DATA.nightmares[store.meta.selectedTier || 0].desc;
+    const rawTierDesc = DATA.nightmares[store.meta.selectedTier || 0].desc;
+    document.getElementById("tier-desc").textContent = selChapter === 2 ? rawTierDesc.replace("兰若古刹", "柳家大宅") : rawTierDesc;
 
     pillsEl.querySelectorAll("[data-tier]").forEach(el => {
       el.onclick = () => {
         const t = Number(el.getAttribute("data-tier"));
-        if (t > maxUnlocked) { showToast("通关上一劫数即可解锁"); return; }
+        if (t > maxUnlocked) { showToast("通关本章上一劫数即可解锁"); return; }
         store.meta.selectedTier = t;
         persistState();
         playSfx("ui_click");
