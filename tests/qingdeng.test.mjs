@@ -19,7 +19,7 @@ const game = new vm.Script(js.replace('// --- Wire Events ---', `
   closeModal = playVoice = playSfx = playBgm = setBg = switchScreen = renderCombat = enterExplore =
     triggerEnemyHurtFx = spawnSlashVfx = spawnRingVfx = triggerPlayerHitVfx = floatPop = showToast =
     showBossPhase2Cutscene = showVoiceLine = openCardPickModal = openLevelUpModal = wait = () => {};
-  globalThis.api = { store, DATA, applyDialogueChoice, openStoryEvent, createChapter2Queue, difficulty, startChapter2Run, startCombat,
+  globalThis.api = { store, DATA, startNewRun, finishChapter1, applyDialogueChoice, openStoryEvent, createChapter2Queue, difficulty, startChapter2Run, startCombat,
     get c() { return combat }, getCurrentIntent, maybeRunBossPhase2, triggerChargeBreak, gainEnemyArmor, playHandCard, endPlayerTurn, currentAct,
     useConsumableInCombat, dealDamageToEnemy, onCombatVictory, blockLethal };
   return;
@@ -336,6 +336,47 @@ test('story branches remain playable and hidden endings require the matching vic
           assert.equal(g.modal.includes(ch.text + '</span>'), visible, ch.id)
         }
       }
+    }
+  }
+})
+
+test('chapter transition deals a fresh chapter-two deck for every class and tier', () => {
+  for (const [id, cls] of Object.entries(GAME_DATA.classes)) {
+    for (const tier of [0, 1, 2, 3]) {
+      const { g, buttons } = setup(id, undefined, tier)
+      const { store } = g
+      store.meta.selectedChapter = 1
+      g.startNewRun()
+      const first = store.run
+      first.deck.forEach(card => { card.star = 3 })
+      first.deck.push({ id: 'wangnian', uid: 'old-curse', star: 1 })
+      first.preEquipped = ['old-equip']
+      first.flags.spared_fox = true
+      first.coins = 123
+      first.blessings = ['huxian_canxiang']
+      g.finishChapter1('ch1_mercy', 0)
+      buttons['btn-goto-ch2'].onclick()
+      const r = store.run
+      assert.equal(r.chapter, 2)
+      assert.equal(r.classId, id)
+      assert.equal(r.tier, tier)
+      assert.equal(r.coins, 123)
+      assert.ok(r.flags.spared_fox)
+      assert.deepEqual([...r.blessings], ['huxian_canxiang'])
+      const n = cls.starterDeck.length
+      assert.equal(r.deck.length, n + 3 + Number(tier >= 2))
+      assert.deepEqual(Array.from(r.deck.slice(0, n), card => card.id), cls.starterDeck)
+      assert.ok(r.deck.slice(0, n).every(card => card.star === 1))
+      const extras = r.deck.slice(n, n + 3)
+      assert.deepEqual(Array.from(extras, card => card.star), [2, 2, 1])
+      const def = card => GAME_DATA.cards.find(d => d.id === card.id)
+      assert.ok(extras.every(card => (def(card).classId || 'rusheng') === id))
+      if (tier >= 2) assert.equal(r.deck.at(-1).id, 'c2_curse_wine')
+      assert.ok(r.deck.every(card => !first.deck.some(old => old.uid === card.uid)))
+      const equip = r.deck.find(card => def(card).type === 'equip')
+      assert.deepEqual([...r.preEquipped], equip ? [equip.uid] : [])
+      g.startCombat('c2_paper_servant', -1)
+      assert.deepEqual(Array.from(g.c.equips, card => card.uid), [...r.preEquipped])
     }
   }
 })

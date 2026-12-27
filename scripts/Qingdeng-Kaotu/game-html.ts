@@ -3177,10 +3177,26 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     unlockCodexScene("bg_c2_01_misty_road");
     unlockCodexScene("bg_c2_02_liu_gate");
 
+    const deck = cls.starterDeck.map(id => {
+      store.meta.unlockedCards[id] = true;
+      return { uid: nextUid(), id: id, star: 1 };
+    });
+    const bonusCards = randomUnlockableCards(3, false, cid);
+    bonusCards.forEach((c, idx) => {
+      store.meta.unlockedCards[c.id] = true;
+      deck.push({ uid: nextUid(), id: c.id, star: idx < 2 ? 2 : 1 });
+    });
+    const curse = difficulty(2, tier).curse;
+    if (curse) deck.push({ uid: nextUid(), id: curse, star: 1 });
+    const starterEq = deck.find(c => CARD_MAP[c.id] && CARD_MAP[c.id].type === "equip");
+    const preEquipped = starterEq ? [starterEq.uid] : [];
+
     if (prev) {
       const healedHp = Math.max(prev.hp, Math.min(prev.maxHp, Math.ceil(prev.maxHp * 0.75)));
       store.run = {
         ...prev,
+        deck,
+        preEquipped,
         active: true,
         chapter: 2,
         hp: healedHp,
@@ -3192,22 +3208,9 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         wellFreeUsed: false
       };
     } else {
-      const deck = cls.starterDeck.map(id => {
-        store.meta.unlockedCards[id] = true;
-        return { uid: nextUid(), id: id, star: 1 };
-      });
-      // Give standalone Ch2 runs a Lv.4 kit (3 extra class cards, first 2 at 2★, +1 random class blessing)
-      const bonusCards = randomUnlockableCards(3, false, cid);
-      bonusCards.forEach((c, idx) => {
-        store.meta.unlockedCards[c.id] = true;
-        deck.push({ uid: nextUid(), id: c.id, star: idx < 2 ? 2 : 1 });
-      });
-      const curse = difficulty(2, tier).curse;
-      if (curse) deck.push({ uid: nextUid(), id: curse, star: 1 });
       const initHp = cls.initHp + 18 + (hasTalent("t_hp") ? 6 : 0);
       const initCoins = cls.initCoins + 45 + (hasTalent("t_coin") ? 12 : 0);
       const initSlots = Math.min(4, cls.initEquipSlots + 1 + (hasTalent("t_slot") ? 1 : 0));
-      const starterEq = deck.find(c => CARD_MAP[c.id] && CARD_MAP[c.id].type === "equip");
       const blPool = (DATA.blessings || []).filter(b => (!b.classId || b.classId === cid) && !String(b.id).startsWith("bl_c2_"));
       const starterBlessing = blPool[Math.floor(Math.random() * blPool.length)];
       unlockCodexItem("item_c2_osmanthus_dew");
@@ -3229,8 +3232,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         coins: initCoins,
         renxin: 1,
         zhinian: 1,
-        deck: deck,
-        preEquipped: starterEq ? [starterEq.uid] : [],
+        deck,
+        preEquipped,
         pouch: ["item_c2_osmanthus_dew"],
         blessings: [],
         flags: {},
@@ -4679,7 +4682,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         '最终等级 <strong>Lv.' + r.level + '</strong>，仁心 <strong>' + r.renxin + '</strong>，执念 <strong>' + r.zhinian + '</strong>，牌库 <strong>' + r.deck.length + '</strong> 张，机缘 <strong>' + r.blessings.length + '</strong> 件。<br><br>' +
         '获得 <strong>✦ ' + gainedSparks + ' 点青灯星火</strong>' + (bonusSparks > 0 ? '（含地宫秘首奖励 +' + bonusSparks + '）' : '') + '，结局绘卷已收入《兰若志异录》！' +
       '</div>' +
-      '<button class="btn btn-primary" id="btn-goto-ch2" style="margin-bottom:8px;">🏮 续行第二章 · 纸郎归家（继承卡组与因果）</button>' +
+      '<button class="btn btn-primary" id="btn-goto-ch2" style="margin-bottom:8px;">🏮 续行第二章 · 纸郎归家（重置卡组，保留因果）</button>' +
       '<button class="btn btn-ghost" id="btn-back-title">返回主界面</button>'
     );
     document.getElementById("btn-goto-ch2").onclick = () => { closeModal(); startChapter2Run(true); };
