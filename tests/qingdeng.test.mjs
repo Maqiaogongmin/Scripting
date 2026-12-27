@@ -19,7 +19,7 @@ const game = new vm.Script(js.replace('// --- Wire Events ---', `
   closeModal = playVoice = playSfx = playBgm = setBg = switchScreen = renderCombat = enterExplore =
     triggerEnemyHurtFx = spawnSlashVfx = spawnRingVfx = triggerPlayerHitVfx = floatPop = showToast =
     showBossPhase2Cutscene = showVoiceLine = openCardPickModal = openLevelUpModal = wait = () => {};
-  globalThis.api = { store, DATA, startNewRun, finishChapter1, applyDialogueChoice, openStoryEvent, createChapter2Queue, difficulty, startChapter2Run, startCombat,
+  globalThis.api = { store, DATA, randomUnlockableCards, loadState, startNewRun, finishChapter1, applyDialogueChoice, openStoryEvent, createChapter2Queue, difficulty, startChapter2Run, startCombat,
     get c() { return combat }, getCurrentIntent, maybeRunBossPhase2, triggerChargeBreak, gainEnemyArmor, playHandCard, endPlayerTurn, currentAct,
     useConsumableInCombat, dealDamageToEnemy, onCombatVictory, blockLethal };
   return;
@@ -43,7 +43,7 @@ function setup(id = 'rusheng', blessing, tier = 0) {
   const c = g.c
   c.enemy = { intents: [{ type: 'armor', value: 0 }] }
   c.enemyHp = c.enemyMaxHp = 100
-  return { g, r, c, buttons }
+  return { g, r, c, buttons, ctx }
 }
 
 test('standalone blessings apply once, including permanent costs', () => {
@@ -340,43 +340,76 @@ test('story branches remain playable and hidden endings require the matching vic
   }
 })
 
-test('chapter transition deals a fresh chapter-two deck for every class and tier', () => {
-  for (const [id, cls] of Object.entries(GAME_DATA.classes)) {
+test('continue chapter one with the same deck, equipment and story across all classes and tiers', () => {
+  for (const id of Object.keys(GAME_DATA.classes)) {
     for (const tier of [0, 1, 2, 3]) {
-      const { g, buttons } = setup(id, undefined, tier)
-      const { store } = g
-      store.meta.selectedChapter = 1
+      const { g, buttons, ctx } = setup(id, undefined, tier)
       g.startNewRun()
-      const first = store.run
-      first.deck.forEach(card => { card.star = 3 })
-      first.deck.push({ id: 'wangnian', uid: 'old-curse', star: 1 })
-      first.preEquipped = ['old-equip']
+      const first = g.store.run
+      first.deck.shift()
+      const equip = GAME_DATA.cards.find(d => d.type === 'equip' && (d.classId || 'rusheng') === id)
+      first.deck.push({ id: equip.id, uid: 'kept', star: equip.maxStar })
+      first.preEquipped = ['kept']
       first.flags.spared_fox = true
       first.coins = 123
       first.blessings = ['huxian_canxiang']
+      first.hp = 1
+      const deck = JSON.stringify(first.deck)
       g.finishChapter1('ch1_mercy', 0)
       buttons['btn-goto-ch2'].onclick()
-      const r = store.run
+      const r = g.store.run
       assert.equal(r.chapter, 2)
       assert.equal(r.classId, id)
       assert.equal(r.tier, tier)
       assert.equal(r.coins, 123)
+      assert.equal(r.hp, Math.ceil(first.maxHp * 0.75))
       assert.ok(r.flags.spared_fox)
       assert.deepEqual([...r.blessings], ['huxian_canxiang'])
+      assert.equal(JSON.stringify(r.deck), deck)
+      assert.deepEqual([...r.preEquipped], ['kept'])
+      const save = ctx.window.__EXPORT_SAVE__()
+      const fresh = setup()
+      fresh.ctx.localStorage = { getItem: () => save }
+      fresh.g.loadState()
+      assert.equal(JSON.stringify(fresh.g.store.run.deck), deck)
+      for (const enemy of ['c2_paper_servant', 'c2_accountant', 'c2_ruyan']) {
+        fresh.g.startCombat(enemy, -1)
+        assert.deepEqual(Array.from(fresh.g.c.equips, card => card.uid), ['kept'])
+        const hp = Math.round(GAME_DATA.enemies[enemy].hp * (1 + GAME_DATA.nightmares[tier].hpBonus / 100))
+        assert.equal(fresh.g.c.enemyMaxHp, hp + (enemy === 'c2_paper_servant' ? 24 : 0))
+      }
+    }
+  }
+})
+
+test('standalone chapter two keeps its fresh deck and original difficulty', () => {
+  for (const [id, cls] of Object.entries(GAME_DATA.classes)) {
+    for (const tier of [0, 1, 2, 3]) {
+      const { g } = setup(id, undefined, tier)
+      g.store.meta.selectedChapter = 2
+      g.startNewRun()
+      const r = g.store.run
+      assert.equal(r.level, 4)
       const n = cls.starterDeck.length
       assert.equal(r.deck.length, n + 3 + Number(tier >= 2))
       assert.deepEqual(Array.from(r.deck.slice(0, n), card => card.id), cls.starterDeck)
-      assert.ok(r.deck.slice(0, n).every(card => card.star === 1))
-      const extras = r.deck.slice(n, n + 3)
-      assert.deepEqual(Array.from(extras, card => card.star), [2, 2, 1])
-      const def = card => GAME_DATA.cards.find(d => d.id === card.id)
-      assert.ok(extras.every(card => (def(card).classId || 'rusheng') === id))
+      assert.deepEqual(Array.from(r.deck.slice(n,n+3), card => card.star), [2, 2, 1])
       if (tier >= 2) assert.equal(r.deck.at(-1).id, 'c2_curse_wine')
-      assert.ok(r.deck.every(card => !first.deck.some(old => old.uid === card.uid)))
-      const equip = r.deck.find(card => def(card).type === 'equip')
-      assert.deepEqual([...r.preEquipped], equip ? [equip.uid] : [])
       g.startCombat('c2_paper_servant', -1)
-      assert.deepEqual(Array.from(g.c.equips, card => card.uid), [...r.preEquipped])
+      assert.equal(g.c.enemyMaxHp, Math.round(GAME_DATA.enemies.c2_paper_servant.hp * (1 + GAME_DATA.nightmares[tier].hpBonus / 100)))
     }
+  }
+})
+
+test('a carried build gets a matching draft immediately upon entering the manor', () => {
+  const { g } = setup()
+  g.startNewRun()
+  const core = GAME_DATA.cards.find(d => d.archetype === 'armor' && d.unlockable && !d.classId)
+  g.store.run.deck = ['a','b'].map(uid => ({ id: core.id, uid, star: 1 }))
+  g.startChapter2Run(true)
+  for (let i = 0; i < 20; i++) {
+    const picks = g.randomUnlockableCards(3, true)
+    assert.ok(picks.some(c => c.archetype === core.archetype))
+    assert.equal(new Set(picks.map(c => c.id)).size, 3)
   }
 })
