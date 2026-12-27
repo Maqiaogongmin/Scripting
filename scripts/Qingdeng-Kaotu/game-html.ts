@@ -1109,9 +1109,10 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     <div class="title-header">
       <div class="title-badge">聊斋志异 · 青灯夜行</div>
       <h1 class="title-main">青灯考途</h1>
-      <div class="title-sub">第一章 · 暮雨兰若</div>
+      <div id="title-chapter-sub" class="title-sub">第一章 · 暮雨兰若</div>
     </div>
 
+    <div id="chapter-pills" class="tier-pills" style="margin-bottom:4px;"></div>
     <div id="class-strip" class="class-strip"></div>
     <div class="hero-card">
       <img id="title-hero-img" class="hero-portrait" alt="沈青崖" />
@@ -1792,7 +1793,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (!store.soundOn) return;
     const ctx = ensureAudio();
     if (!ctx) return;
-    const assetKey = SFX_KEY_MAP[kind];
+    const assetKey = SFX_KEY_MAP[kind] || (kind && String(kind).indexOf("sfx_") === 0 ? kind : null);
     if (assetKey && ASSETS && ASSETS[assetKey]) {
       const buf = sfxBufferCache[assetKey];
       if (buf && masterGain) {
@@ -1988,8 +1989,21 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   window.__VOICE_LINES__ = buildVoiceLinesManifest();
 
   function playVoice(speakerId, cue, text, onEnded) {
-    if (!store.soundOn || !speakerId || !cue) return null;
-    const voiceKey = "vo_" + speakerId + "_" + cue;
+    if (!store.soundOn || (!speakerId && !cue)) return null;
+    let voiceKey = "";
+    if (cue && String(cue).indexOf("vo_") === 0) {
+      voiceKey = cue;
+    } else if (speakerId && String(speakerId).indexOf("vo_") === 0) {
+      voiceKey = speakerId;
+    } else {
+      let effCue = cue;
+      if (speakerId === "c2_ruyan") {
+        const isP2 = !!(combat && combat.enemy && combat.enemy.id === "c2_ruyan" && combat.enemyPhase === 2);
+        if (cue === "charge") effCue = isP2 ? "p2_charge" : "p1_charge";
+        else if (cue === "break") effCue = isP2 ? "break_2" : "break_1";
+      }
+      voiceKey = "vo_" + speakerId + "_" + effCue;
+    }
     if (typeof window.__VOICE_HOOK__ === "function") {
       try { window.__VOICE_HOOK__({ key: voiceKey, speakerId, cue, text: text || "" }); } catch {}
       return null;
@@ -2237,9 +2251,9 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
 
   function triggerEnemyHurtFx() {
     enemyHurtUntil = Date.now() + 480;
+    const wrap = document.getElementById("enemy-card-wrap");
     const img = document.getElementById("enemy-img");
     if (img && combat) img.src = getEnemyPortraitSrc();
-    triggerEnemyHurtFx();
     clearTimeout(enemyHurtTimer);
     enemyHurtTimer = setTimeout(() => {
       if (wrap) wrap.classList.remove("hit");
@@ -2764,6 +2778,36 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       gainPlayerArmor(8);
       playSfx("counter");
       floatPop("🎎 替身护佑！", "#ffe8b6", "player");
+    } else if (it.effectKey === "golden_shears") {
+      combat.enemyArmor = 0;
+      let cut = 0;
+      for (let i = combat.hand.length - 1; i >= 0; i--) {
+        if (CARD_MAP[combat.hand[i].id] && CARD_MAP[combat.hand[i].id].type === "curse") {
+          combat.removedPile.push(combat.hand.splice(i, 1)[0]);
+          cut++;
+        }
+      }
+      if (combat.chargeRemain > 0 && !combat.chargeStunned) {
+        combat.chargeRemain = Math.max(0, combat.chargeRemain - 10);
+        if (combat.chargeRemain === 0) triggerChargeBreak("剪纸金剪");
+      }
+      playSfx("sfx_c2_shears_cut");
+      spawnRingVfx(document.getElementById("enemy-card-wrap"), "#ffd97d");
+      floatPop("✂️ 碎甲" + (cut > 0 ? " 剪" + cut + "咒" : ""), "#ffd97d", "enemy");
+    } else if (it.effectKey === "osmanthus_dew") {
+      r.hp = Math.min(r.maxHp, r.hp + 12);
+      combat.nextTurnDrawPenalty = 0;
+      combat.freshDrawUids = {};
+      drawCards(2);
+      playSfx("heal");
+      spawnRingVfx(document.getElementById("player-bar"), "#ffe7a3");
+      floatPop("🍶 +12血 抽2", "#ffe7a3", "player");
+    } else if (it.effectKey === "opera_doll") {
+      combat.substitute = true;
+      gainPlayerArmor(15);
+      playSfx("sfx_c2_opera_gong");
+      spawnRingVfx(document.getElementById("player-bar"), "#ffe8b6");
+      floatPop("🎭 替身偶 +15甲", "#ffe8b6", "player");
     }
 
     if (checkEnemyDefeated()) return;
@@ -3024,7 +3068,149 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     return act1.concat(act2, act3);
   }
 
+  function createChapter2Queue() {
+    const act1Mid = shuffle([
+      { kind: "event", eventId: "evt_c2_02_wine_test", title: "前堂暖酒", sub: "奇遇 · 桂花喜酒", art: "char_c2_wine_matron" },
+      { kind: "event", eventId: "evt_c2_03_paper_sedan", title: "喜门纸轿", sub: "奇遇 · 轿帘低语", art: "char_c2_paper_servant" },
+      { kind: "combat", enemyId: "c2_paper_servant", title: "喜门纸仆", sub: "妖邪 · 脆纸迎客", art: "char_c2_paper_servant" },
+      { kind: "combat", enemyId: "c2_lantern_maid", title: "提灯丫鬟", sub: "妖邪 · 胭脂灯烟", art: "char_c2_lantern_maid" },
+      { kind: "combat", enemyId: "c2_wine_matron", title: "劝酒喜娘", sub: "妖邪 · 强灌合卺", art: "char_c2_wine_matron" },
+      { kind: "node", nodeType: "c2_tea", title: "膳房温茶", sub: "回血或增上限", art: "node_c2_tea" },
+      { kind: "node", nodeType: "c2_peddler", title: "纸扎行商", sub: "购牌 / 机缘 / 符囊", art: "node_c2_peddler" }
+    ]).slice(0, 3);
+    const act1 = [
+      { kind: "event", eventId: "evt_c2_01_cuixiu", title: "翠袖照客", sub: "序幕 · 残缺婚书", art: "char_c2_cuixiu" }
+    ].concat(act1Mid, [
+      { kind: "event", eventId: "evt_c2_04_reject", title: "退货", sub: "奇遇 · 屏风算盘", art: "char_c2_elite_accountant" },
+      { kind: "combat", enemyId: "c2_accountant", title: "无影账房", sub: "精英 · 利滚利清算", art: "char_c2_elite_accountant", isElite: true },
+      { kind: "node", nodeType: "c2_pawnshop", title: "账房典当", sub: "典当换钱 / 购婚书", art: "node_c2_pawnshop" },
+      { kind: "event", eventId: "evt_c2_05_safe_home", title: "报平安", sub: "第一幕终 · 沈宅灶房", art: "char_c2_paper_qingya" }
+    ]);
+
+    const act2Mid = shuffle([
+      { kind: "event", eventId: "evt_c2_08_dowry", title: "绣楼添妆", sub: "奇遇 · 妆台避墨符", art: "node_c2_embroidery" },
+      { kind: "event", eventId: "evt_c2_09_opera_listen", title: "空台听曲", sub: "奇遇 · 水袖替身偶", art: "char_c2_opera_dan" },
+      { kind: "event", eventId: "evt_c2_10_xuanchen", title: "故道丹烟", sub: "奇遇 · 梅园玄尘子", art: "char_c2_elite_xuanchen" },
+      { kind: "event", eventId: "evt_c2_11_paper_whisper", title: "夜半纸语", sub: "奇遇 · 窗影纸郎", art: "char_c2_paper_qingya" },
+      { kind: "combat", enemyId: "c2_blind_musician", title: "盲眼琴师", sub: "妖邪 · 人筋琴弦", art: "char_c2_blind_musician" },
+      { kind: "combat", enemyId: "c2_fan_scholar", title: "画扇书生", sub: "妖邪 · 落第妒心", art: "char_c2_fan_scholar" },
+      { kind: "combat", enemyId: "c2_opera_dan", title: "戏台花旦", sub: "妖邪 · 长袖缠风", art: "char_c2_opera_dan" },
+      { kind: "node", nodeType: "c2_mirror", title: "铜镜拓影", sub: "连星级复制卡牌", art: "node_c2_mirror" }
+    ]).slice(0, 4);
+    const act2 = [
+      { kind: "event", eventId: "evt_c2_06_rain_shelter", title: "梅园避雨", sub: "第二幕 · 翠袖密语", art: "char_c2_cuixiu" },
+      { kind: "event", eventId: "evt_c2_07_fox_shadow", title: "纸梅暗影", sub: "奇遇 · 兰若旧缘", art: "char_fox" },
+      { kind: "node", nodeType: "c2_embroidery", title: "残红绣案", sub: "升星 / 补全残缺婚书", art: "node_c2_embroidery" }
+    ].concat(act2Mid, [
+      { kind: "node", nodeType: "c2_costume_box", title: "戏台衣箱", sub: "换牌 / 暗格取银簪", art: "node_c2_costume_box" },
+      { kind: "combat", enemyId: "c2_troupe_master", title: "戏骨班主", sub: "精英 · 紧锣密鼓", art: "char_c2_elite_troupe_master", isElite: true },
+      { kind: "event", eventId: "evt_c2_12_hundred_mirrors", title: "百镜照心", sub: "第二幕终 · 真假纸郎", art: "char_c2_mirror_phantom" },
+      { kind: "node", nodeType: "c2_poetry", title: "绣楼诗社", sub: "题诗升星 / 洗咒养气", art: "node_c2_poetry" }
+    ]);
+
+    const act3Mid = shuffle([
+      { kind: "event", eventId: "evt_c2_14_measure", title: "绣房量衣", sub: "奇遇 · 海棠长明灯", art: "char_c2_elite_tailor" },
+      { kind: "combat", enemyId: "c2_mirror_phantom", title: "镜中影傀", sub: "妖邪 · 铜镜反伤", art: "char_c2_mirror_phantom" },
+      { kind: "node", nodeType: "c2_blood_candle", title: "喜堂血烛", sub: "禁忌交易 · 高回报", art: "node_c2_blood_candle", isDemon: true },
+      { kind: "node", nodeType: "c2_stone_lamp", title: "海棠石灯", sub: "仁心祈福 / 净咒", art: "node_c2_stone_lamp" }
+    ]).slice(0, 2);
+    const act3 = [
+      { kind: "event", eventId: "evt_c2_13_comb_hair", title: "绣楼梳头", sub: "第三幕 · 帘后木梳", art: "char_c2_boss_liu_ruyan_p1" }
+    ].concat(act3Mid, [
+      { kind: "event", eventId: "evt_c2_15_ledger", title: "柳氏喜账", sub: "奇遇 · 十七姑爷名录", art: "char_c2_paper_qingya" },
+      { kind: "node", nodeType: "c2_well", title: "枯荷寒井", sub: "删牌 / 淘洗沾墨银簪", art: "node_c2_well" },
+      { kind: "combat", enemyId: "c2_tailor", title: "金剪绣娘", sub: "精英 · 密针锁肉", art: "char_c2_elite_tailor", isElite: true },
+      { kind: "node", nodeType: "c2_peddler", title: "五更纸商", sub: "决战前最终补给", art: "node_c2_peddler" },
+      { kind: "event", eventId: "evt_c2_16_betrothal", title: "喜堂试聘", sub: "决战前夕 · 血烛喜堂", art: "char_c2_boss_liu_ruyan_p1" }
+    ]);
+
+    return act1.concat(act2, act3);
+  }
+
+  function startChapter2Run(carryOver) {
+    const prev = carryOver ? store.run : null;
+    const cid = prev ? prev.classId : getSelectedClassId();
+    const cls = DATA.classes[cid] || DATA.classes.rusheng;
+    const tier = prev ? (prev.tier || 0) : (store.meta.selectedTier || 0);
+    const queue = createChapter2Queue();
+    const table = [queue.shift(), queue.shift(), queue.shift()];
+    unlockCodexScene("bg_c2_01_misty_road");
+    unlockCodexScene("bg_c2_02_liu_gate");
+
+    if (prev) {
+      const healedHp = Math.max(prev.hp, Math.min(prev.maxHp, Math.ceil(prev.maxHp * 0.75)));
+      store.run = {
+        ...prev,
+        active: true,
+        chapter: 2,
+        hp: healedHp,
+        pageQueue: queue,
+        table: table,
+        pagesCleared: 0,
+        totalPages: queue.length + table.filter(Boolean).length,
+        bossSpawned: false,
+        wellFreeUsed: false
+      };
+    } else {
+      const deck = cls.starterDeck.map(id => {
+        store.meta.unlockedCards[id] = true;
+        return { uid: nextUid(), id: id, star: 1 };
+      });
+      // Give standalone Ch2 runs 2 extra class cards so player power matches Ch2 enemies
+      const bonusCards = randomUnlockableCards(2, false);
+      bonusCards.forEach(c => {
+        store.meta.unlockedCards[c.id] = true;
+        deck.push({ uid: nextUid(), id: c.id, star: 1 });
+      });
+      if (tier >= 2) deck.push({ uid: nextUid(), id: "c2_curse_wine", star: 1 });
+      const initHp = cls.initHp + 8 + (hasTalent("t_hp") ? 6 : 0);
+      const initCoins = cls.initCoins + 30 + (hasTalent("t_coin") ? 12 : 0);
+      const initSlots = Math.min(4, cls.initEquipSlots + (hasTalent("t_slot") ? 1 : 0));
+      const starterEq = deck.find(c => CARD_MAP[c.id] && CARD_MAP[c.id].type === "equip");
+      unlockCodexItem("item_c2_osmanthus_dew");
+      store.run = {
+        active: true,
+        chapter: 2,
+        classId: cid,
+        tier: tier,
+        level: 2,
+        xp: 20,
+        hp: initHp,
+        maxHp: initHp,
+        maxAp: cls.initAp,
+        maxMana: cls.initMana || 0,
+        usesMana: (cls.initMana || 0) > 0,
+        drawCount: cls.initDraw,
+        maxHand: cls.initMaxHand,
+        equipSlots: initSlots,
+        coins: initCoins,
+        renxin: 1,
+        zhinian: 1,
+        deck: deck,
+        preEquipped: starterEq ? [starterEq.uid] : [],
+        pouch: ["item_c2_osmanthus_dew"],
+        blessings: [],
+        flags: {},
+        skillCd: cls.skillCooldown,
+        pageQueue: queue,
+        table: table,
+        pagesCleared: 0,
+        totalPages: queue.length + table.filter(Boolean).length,
+        bossSpawned: false,
+        wellFreeUsed: false,
+        slotBought: false
+      };
+    }
+    persistState();
+    playSfx("sfx_c2_doors_open");
+    enterExplore();
+  }
+
   function startNewRun() {
+    if ((store.meta.selectedChapter || 1) === 2) {
+      startChapter2Run(false);
+      return;
+    }
     const cid = getSelectedClassId();
     const cls = DATA.classes[cid] || DATA.classes.rusheng;
     const tier = store.meta.selectedTier || 0;
@@ -3046,6 +3232,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const table = [queue.shift(), queue.shift(), queue.shift()];
     store.run = {
       active: true,
+      chapter: 1,
       classId: cid,
       tier: tier,
       level: 1,
@@ -3172,6 +3359,15 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
   }
 
   function getExploreBg(r) {
+    if (r.chapter === 2) {
+      if (r.bossSpawned) return "bg_c2_08_wedding_hall";
+      if (r.pagesCleared >= 20) return "bg_c2_07_embroidery_room";
+      if (r.pagesCleared >= 15) return "bg_c2_06_mirror_corridor";
+      if (r.pagesCleared >= 11) return "bg_c2_05_opera_stage";
+      if (r.pagesCleared >= 8) return "bg_c2_04_plum_garden";
+      if (r.pagesCleared >= 4) return "bg_c2_03_banquet_hall";
+      return "bg_c2_02_liu_gate";
+    }
     if (r.bossSpawned) return "bg_03_boss_shrine";
     if (r.pagesCleared >= 18) return "bg_07_blood_altar";
     if (r.pagesCleared >= 13) return "bg_05_back_courtyard";
@@ -3206,26 +3402,34 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
 
     const tierLabel = r.tier > 0 ? " · 劫数" + r.tier : "";
     if (r.bossSpawned) {
-      locEl.textContent = "终局 · 槐树荒祠" + tierLabel;
-      progEl.textContent = "第一章决战";
-      hintEl.textContent = "古刹深处梵音低沉，无相老僧正于槐树下静候施主。";
+      const isC2 = r.chapter === 2;
+      locEl.textContent = (isC2 ? "终局 · 血烛喜堂" : "终局 · 槐树荒祠") + tierLabel;
+      progEl.textContent = isC2 ? "第二章决战" : "第一章决战";
+      hintEl.textContent = isC2
+        ? "八根血烛噼啪作响，红盖头下的柳如烟正等着你拜堂成亲。"
+        : "古刹深处梵音低沉，无相老僧正于槐树下静候施主。";
       rowEl.className = "encounter-row boss-mode";
       rowEl.innerHTML =
         '<div class="enc-card boss combat" id="btn-boss-card">' +
-          '<img class="enc-art" src="' + ASSETS.char_monk_p1 + '" alt="无相老僧" />' +
+          '<img class="enc-art" src="' + (isC2 ? ASSETS.char_c2_boss_liu_ruyan_p1 : ASSETS.char_monk_p1) + '" alt="' + (isC2 ? "柳如烟" : "无相老僧") + '" />' +
           '<div class="enc-overlay">' +
-            '<div class="enc-top"><span class="enc-tag combat">第一章首领</span></div>' +
+            '<div class="enc-top"><span class="enc-tag combat">' + (isC2 ? "第二章首领" : "第一章首领") + '</span></div>' +
             '<div class="enc-bottom">' +
-              '<div class="enc-title">无相老僧</div>' +
+              '<div class="enc-title">' + (isC2 ? "柳如烟 · 百衲新娘" : "无相老僧") + '</div>' +
               '<div class="enc-sub">点击迎战 · 蓄力破招 / 二阶变身</div>' +
             '</div>' +
           '</div>' +
         '</div>';
-      document.getElementById("btn-boss-card").onclick = () => startCombat("monk_boss", -1);
+      document.getElementById("btn-boss-card").onclick = () => startCombat(isC2 ? "c2_ruyan" : "monk_boss", -1);
     } else {
-      let locName = "第一幕 · 暮雨山门";
-      if (r.pagesCleared >= 16) locName = "第三幕 · 槐根血祠";
-      else if (r.pagesCleared >= 7) locName = "第二幕 · 藏经幽廊";
+      let locName = r.chapter === 2 ? "第一幕 · 柳府喜门" : "第一幕 · 暮雨山门";
+      if (r.chapter === 2) {
+        if (r.pagesCleared >= 18) locName = "第三幕 · 绣楼与喜堂";
+        else if (r.pagesCleared >= 8) locName = "第二幕 · 梅园与戏台";
+      } else {
+        if (r.pagesCleared >= 16) locName = "第三幕 · 槐根血祠";
+        else if (r.pagesCleared >= 7) locName = "第二幕 · 藏经幽廊";
+      }
       locEl.textContent = locName + tierLabel;
       progEl.textContent = "剩余遭遇 " + rem + " / " + r.totalPages;
       hintEl.textContent = "择一遭遇前行；非战斗牌可点右上角 × 跳过，亦可留置桌面待用";
@@ -3335,7 +3539,220 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       else if (enc.nodeType === "demon_altar") openDemonAltarNode();
       else if (enc.nodeType === "sutra") openSutraExchangeNode();
       else if (enc.nodeType === "copy_desk") openCopyDeskNode();
+      else if (enc.nodeType === "c2_embroidery") openC2EmbroideryNode();
+      else if (enc.nodeType === "c2_peddler") { unlockCodexNode("node_c2_peddler"); openShopNode(); }
+      else if (enc.nodeType === "c2_well") openC2WellNode();
+      else if (enc.nodeType === "c2_tea") { unlockCodexNode("node_c2_tea"); openSpringNode(); }
+      else if (enc.nodeType === "c2_stone_lamp") { unlockCodexNode("node_c2_stone_lamp"); openMercyAltarNode(); }
+      else if (enc.nodeType === "c2_blood_candle") { unlockCodexNode("node_c2_blood_candle"); openDemonAltarNode(); }
+      else if (enc.nodeType === "c2_costume_box") openC2CostumeBoxNode();
+      else if (enc.nodeType === "c2_mirror") { unlockCodexNode("node_c2_mirror"); openCopyDeskNode(); }
+      else if (enc.nodeType === "c2_pawnshop") openC2PawnshopNode();
+      else if (enc.nodeType === "c2_poetry") openC2PoetryNode();
     }
+  }
+
+  function hasCardInDeck(cardId) {
+    return !!(store.run && store.run.deck && store.run.deck.some(c => c.id === cardId));
+  }
+  function removeOneCardFromDeck(cardId) {
+    if (!store.run || !store.run.deck) return false;
+    const idx = store.run.deck.findIndex(c => c.id === cardId);
+    if (idx < 0) return false;
+    store.run.deck.splice(idx, 1);
+    cleanPreEquipped();
+    return true;
+  }
+
+  function openC2EmbroideryNode() {
+    unlockCodexNode("node_c2_embroidery");
+    const r = store.run;
+    const hasTorn = hasCardInDeck("item_c2_torn_contract");
+    const mendCost = hasBlessing("bl_c2_abacus") ? 20 : 25;
+    if (!hasTorn) { openUpgradeNode(); return; }
+    openModal(
+      '<h3 class="modal-title">🪡 残红绣案</h3>' +
+      '<img class="dialogue-art" src="' + ASSETS.node_c2_embroidery + '" alt="残红绣案" />' +
+      '<div class="dialogue-text">案上摆着浆糊、针线与竹镊。你怀中的「残缺婚书」贴皮微微卷起，似乎可以在此揭开重纸、显露原本姓名。</div>' +
+      '<div class="choice-list">' +
+        '<button class="choice-btn" id="btn-c2-mend"' + (r.coins < mendCost ? ' disabled' : '') + '>' +
+          '<div class="choice-head"><span>📜 揭皮补纸：升级为「重纸婚书」（消耗 ' + mendCost + ' 文）</span></div>' +
+          '<div class="choice-hint">推进照骨银簪解谜链：查出「谢知秋」与「戏台衣箱」暗记</div>' +
+        '</button>' +
+        '<button class="choice-btn" id="btn-c2-emb-upg">' +
+          '<div class="choice-head"><span>✨ 借烛温书：直接为一张牌升星</span></div>' +
+          '<div class="choice-hint">前往常规升星界面</div>' +
+        '</button>' +
+      '</div>'
+    );
+    document.getElementById("btn-c2-mend").onclick = () => {
+      if (r.coins < mendCost) return;
+      r.coins -= mendCost;
+      removeOneCardFromDeck("item_c2_torn_contract");
+      addCardToDeck("item_c2_layered_contract", 1);
+      playSfx("sfx_c2_paper_tear");
+      persistState();
+      showToast("揭开重纸！底页赫然写着「谢知秋 · 戏台衣箱」！");
+      closeModal();
+      enterExplore();
+    };
+    document.getElementById("btn-c2-emb-upg").onclick = () => { closeModal(); openUpgradeNode(); };
+  }
+
+  function openC2CostumeBoxNode() {
+    unlockCodexNode("node_c2_costume_box");
+    const hasLayered = hasCardInDeck("item_c2_layered_contract");
+    if (!hasLayered) { openSutraExchangeNode(); return; }
+    openModal(
+      '<h3 class="modal-title">🎭 戏台衣箱</h3>' +
+      '<img class="dialogue-art" src="' + ASSETS.node_c2_costume_box + '" alt="戏台衣箱" />' +
+      '<div class="dialogue-text">后台漆木衣箱散发着陈年樟脑味。按照「重纸婚书」背面的暗记，你在箱底夹层摸到了一处隐蔽机括！</div>' +
+      '<div class="choice-list">' +
+        '<button class="choice-btn" id="btn-c2-box-pin">' +
+          '<div class="choice-head"><span>🧷 开启夹层：以「重纸婚书」换取「沾墨银簪」</span></div>' +
+          '<div class="choice-hint">推进照骨银簪解谜链：再至「枯荷寒井」淘洗即可觉醒神器</div>' +
+        '</button>' +
+        '<button class="choice-btn" id="btn-c2-box-swap">' +
+          '<div class="choice-head"><span>📜 翻检行头：以旧牌置换随机秘卷</span></div>' +
+          '<div class="choice-hint">前往常规换牌界面</div>' +
+        '</button>' +
+      '</div>'
+    );
+    document.getElementById("btn-c2-box-pin").onclick = () => {
+      removeOneCardFromDeck("item_c2_layered_contract");
+      addCardToDeck("item_c2_inked_hairpin", 1);
+      playSfx("sfx_c2_opera_gong");
+      persistState();
+      showToast("取出沾满黑墨的「沾墨银簪」！去枯荷寒井洗净它吧");
+      closeModal();
+      enterExplore();
+    };
+    document.getElementById("btn-c2-box-swap").onclick = () => { closeModal(); openSutraExchangeNode(); };
+  }
+
+  function openC2WellNode() {
+    unlockCodexNode("node_c2_well");
+    const hasPin = hasCardInDeck("item_c2_inked_hairpin");
+    if (!hasPin) { openWellNode(); return; }
+    openModal(
+      '<h3 class="modal-title">🪷 枯荷寒井</h3>' +
+      '<img class="dialogue-art" src="' + ASSETS.node_c2_well + '" alt="枯荷寒井" />' +
+      '<div class="dialogue-text">井水冷冽如霜，浮满焦黑枯荷。你将「沾墨银簪」探入水面，漆黑怨墨竟如游蛇般散入井底，露出一支清光流转的古银簪！</div>' +
+      '<div class="choice-list">' +
+        '<button class="choice-btn" id="btn-c2-wash-pin">' +
+          '<div class="choice-head"><span>✨ 淘洗银簪：觉醒永久机缘【照骨银簪】</span></div>' +
+          '<div class="choice-hint">移除沾墨银簪，获得神器「照骨银簪」（首牌破甲+2破绽，战后直通镜湖喜棺）</div>' +
+        '</button>' +
+        '<button class="choice-btn" id="btn-c2-well-del">' +
+          '<div class="choice-head"><span>🌊 投井删牌：精简牌库</span></div>' +
+          '<div class="choice-hint">前往常规删牌界面</div>' +
+        '</button>' +
+      '</div>'
+    );
+    document.getElementById("btn-c2-wash-pin").onclick = () => {
+      removeOneCardFromDeck("item_c2_inked_hairpin");
+      grantBlessing("bl_c2_silver_hairpin");
+      playSfx("sfx_c2_water_ripple");
+      persistState();
+      showToast("✨ 觉醒神器「照骨银簪」！镜湖喜棺之秘已为你敞开");
+      closeModal();
+      enterExplore();
+    };
+    document.getElementById("btn-c2-well-del").onclick = () => { closeModal(); openWellNode(); };
+  }
+
+  function openC2PawnshopNode() {
+    unlockCodexNode("node_c2_pawnshop");
+    const r = store.run;
+    const needContract = !r.flags.c2_got_contract && !hasCardInDeck("item_c2_torn_contract") && !hasCardInDeck("item_c2_layered_contract") && !hasCardInDeck("item_c2_inked_hairpin") && !hasBlessing("bl_c2_silver_hairpin");
+    const contractPrice = hasBlessing("bl_c2_abacus") ? 16 : 20;
+    const pouchPrice = hasBlessing("bl_c2_abacus") ? 18 : 22;
+    openModal(
+      '<h3 class="modal-title">🧮 账房典当</h3>' +
+      '<img class="dialogue-art" src="' + ASSETS.node_c2_pawnshop + '" alt="账房典当" />' +
+      '<div class="dialogue-text">铁栅后一双枯瘦白手拨动算盘：「活人当寿，死人当皮——姑爷今天想典当哪张旧牌，还是买些保命物件？」</div>' +
+      '<div class="choice-list">' +
+        (needContract ? '<button class="choice-btn" id="btn-c2-buy-contract"' + (r.coins < contractPrice ? ' disabled' : '') + '><div class="choice-head"><span>📜 赎买「残缺婚书」（' + contractPrice + ' 文）</span></div><div class="choice-hint">开启照骨银簪解谜链</div></button>' : '') +
+        '<button class="choice-btn" id="btn-c2-pawn-card"' + (r.deck.length <= 5 ? ' disabled' : '') + '>' +
+          '<div class="choice-head"><span>💰 典当 1 张旧牌换取 24 文铜钱</span></div>' +
+          '<div class="choice-hint">随机典当牌库中最旧的一张非核心牌（当前牌库 ' + r.deck.length + ' 张）</div>' +
+        '</button>' +
+        '<button class="choice-btn" id="btn-c2-pawn-item"' + (r.coins < pouchPrice ? ' disabled' : '') + '>' +
+          '<div class="choice-head"><span>✂️ 购入「剪纸金剪」（' + pouchPrice + ' 文）</span></div>' +
+          '<div class="choice-hint">碎敌全甲并剪除手牌全部诅咒</div>' +
+        '</button>' +
+        '<button class="choice-btn" id="btn-c2-pawn-leave"><div class="choice-head"><span>转身离去</span></div><div class="choice-hint">不与账房交易</div></button>' +
+      '</div>'
+    );
+    const bc = document.getElementById("btn-c2-buy-contract");
+    if (bc) bc.onclick = () => {
+      if (r.coins < contractPrice) return;
+      r.coins -= contractPrice;
+      r.flags.c2_got_contract = true;
+      addCardToDeck("item_c2_torn_contract", 1);
+      playSfx("sfx_c2_abacus_clack");
+      persistState();
+      showToast("购得「残缺婚书」！");
+      closeModal();
+      enterExplore();
+    };
+    document.getElementById("btn-c2-pawn-card").onclick = () => {
+      if (r.deck.length <= 5) return;
+      const idx = r.deck.findIndex(c => CARD_MAP[c.id] && CARD_MAP[c.id].type !== "special");
+      if (idx >= 0) {
+        const rem = r.deck.splice(idx, 1)[0];
+        r.coins += 24;
+        cleanPreEquipped();
+        playSfx("coin");
+        persistState();
+        showToast("典当「" + CARD_MAP[rem.id].name + "」，获 24 文铜钱！");
+      }
+      closeModal();
+      enterExplore();
+    };
+    document.getElementById("btn-c2-pawn-item").onclick = () => {
+      if (r.coins < pouchPrice) return;
+      r.coins -= pouchPrice;
+      addConsumableToPouch("item_c2_golden_shears");
+      playSfx("sfx_c2_shears_cut");
+      persistState();
+      showToast("购得「剪纸金剪」！");
+      closeModal();
+      enterExplore();
+    };
+    document.getElementById("btn-c2-pawn-leave").onclick = () => { closeModal(); enterExplore(); };
+  }
+
+  function openC2PoetryNode() {
+    unlockCodexNode("node_c2_poetry");
+    const r = store.run;
+    openModal(
+      '<h3 class="modal-title">🖋️ 绣楼诗社</h3>' +
+      '<img class="dialogue-art" src="' + ASSETS.node_c2_poetry + '" alt="绣楼诗社" />' +
+      '<div class="dialogue-text">几案上笔墨犹湿，墙上挂满前任姑爷们留下的绝命残诗。你提笔蘸墨，决定以诗养气还是点睛牌卷。</div>' +
+      '<div class="choice-list">' +
+        '<button class="choice-btn" id="btn-c2-poet-upg">' +
+          '<div class="choice-head"><span>✨ 题诗点睛：为任意卡牌升星</span></div>' +
+          '<div class="choice-hint">选择一张未满星的卡牌提升星级</div>' +
+        '</button>' +
+        '<button class="choice-btn" id="btn-c2-poet-cleanse">' +
+          '<div class="choice-head"><span>🌿 吟诗正心：最大生命 +5，回复 10 血并净化 1 张诅咒</span></div>' +
+          '<div class="choice-hint">稳固心神，备战后院凶局</div>' +
+        '</button>' +
+      '</div>'
+    );
+    document.getElementById("btn-c2-poet-upg").onclick = () => { closeModal(); openUpgradeNode(); };
+    document.getElementById("btn-c2-poet-cleanse").onclick = () => {
+      r.maxHp += 5;
+      r.hp = Math.min(r.maxHp, r.hp + 10);
+      const cIdx = r.deck.findIndex(c => CARD_MAP[c.id] && CARD_MAP[c.id].type === "curse");
+      if (cIdx >= 0) { r.deck.splice(cIdx, 1); cleanPreEquipped(); }
+      playSfx("heal");
+      persistState();
+      showToast("吟诗正心：最大生命 +5，气血回复！");
+      closeModal();
+      enterExplore();
+    };
   }
 
   // --- Functional Nodes ---
@@ -4092,19 +4509,30 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const ev = DATA.events[eventId];
     if (!ev) { if (onAfterEvent) onAfterEvent(); else enterExplore(); return; }
     if (ev.bg) setBg(ev.bg);
-    if (eventId === "evt_secret_gate_mercy" || eventId === "evt_secret_gate_demon") {
+    if (ev.sfx) playSfx(ev.sfx);
+    if (ev.voice) playVoice("", ev.voice, ev.body);
+    if (eventId === "evt_secret_gate_mercy" || eventId === "evt_secret_gate_demon" || eventId === "evt_c2_hidden_a_intro" || eventId === "evt_c2_hidden_b_intro") {
       playBgm("bgm_explore_early");
     }
+    const r = store.run;
+    const curClass = getRunClassId();
+    const visibleChoices = ev.choices.filter(ch => {
+      if (ch.reqClass && ch.reqClass !== curClass) return false;
+      if (ch.reqFlag && !(r && r.flags && r.flags[ch.reqFlag])) return false;
+      if (ch.forbidFlag && (r && r.flags && r.flags[ch.forbidFlag])) return false;
+      return true;
+    });
+    const listToShow = visibleChoices.length > 0 ? visibleChoices : ev.choices;
     openModal(
       '<h3 class="modal-title">' + ev.title + '</h3>' +
       '<img class="dialogue-art" src="' + (ASSETS[ev.art] || ASSETS.bg_02_temple_hall) + '" alt="' + ev.speaker + '" />' +
       '<div class="dialogue-text"><strong>' + ev.speaker + '：</strong>' + ev.body + '</div>' +
       '<div class="choice-list">' +
-        ev.choices.map((ch, idx) => {
-          const remembered = !!store.meta.rememberedChoices[ch.id] || !!ch.endingId || !!ch.nextEvent || ch.id.indexOf("enter_crypt") === 0;
+        listToShow.map((ch, idx) => {
+          const remembered = !!store.meta.rememberedChoices[ch.id] || !!ch.endingId || !!ch.nextEvent || ch.id.indexOf("enter_crypt") === 0 || ch.id.indexOf("c2_enter_hidden") === 0;
           const classBadge = ch.classTag ? '<span class="choice-class">' + ch.classTag + '</span>' : "";
           const hintHtml = remembered
-            ? '<div class="choice-hint">' + (ch.endingId || ch.nextEvent || ch.id.indexOf("enter_crypt") === 0 ? ch.hint : "已探明：" + ch.hint) + '</div>'
+            ? '<div class="choice-hint">' + (ch.endingId || ch.nextEvent || ch.id.indexOf("enter_crypt") === 0 || ch.id.indexOf("c2_enter_hidden") === 0 ? ch.hint : "已探明：" + ch.hint) + '</div>'
             : '<div class="choice-hint unknown">未知因果（选择后将铭记于旧梦）</div>';
           return '<button class="choice-btn" data-choice="' + idx + '"><div class="choice-head">' + classBadge + '<span>' + ch.text + '</span></div>' + hintHtml + '</button>';
         }).join("") +
@@ -4112,7 +4540,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     );
     document.querySelectorAll("[data-choice]").forEach(btn => {
       btn.onclick = () => {
-        const ch = ev.choices[Number(btn.getAttribute("data-choice"))];
+        const ch = listToShow[Number(btn.getAttribute("data-choice"))];
         applyDialogueChoice(ev, ch, onAfterEvent);
       };
     });
@@ -4162,6 +4590,8 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         startCombat(ch.triggerBattle, -1);
       } else if (ch.nextEvent) {
         openStoryEvent(ch.nextEvent);
+      } else if (ch.endingId && String(ch.endingId).indexOf("c2_end_") === 0) {
+        showChapter2BlackScreenEnding(ch.endingId, ch.endingFoley, ch.reply, ch.bonusSparks || 0);
       } else if (ch.endingId) {
         finishChapter1(ch.endingId, ch.bonusSparks || 0);
       } else if (ev.id === "evt_chapter1_ending") {
@@ -4202,9 +4632,62 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         '最终等级 <strong>Lv.' + r.level + '</strong>，仁心 <strong>' + r.renxin + '</strong>，执念 <strong>' + r.zhinian + '</strong>，牌库 <strong>' + r.deck.length + '</strong> 张，机缘 <strong>' + r.blessings.length + '</strong> 件。<br><br>' +
         '获得 <strong>✦ ' + gainedSparks + ' 点青灯星火</strong>' + (bonusSparks > 0 ? '（含地宫秘首奖励 +' + bonusSparks + '）' : '') + '，结局绘卷已收入《兰若志异录》！' +
       '</div>' +
-      '<button class="btn btn-primary" id="btn-back-title">返回主界面</button>'
+      '<button class="btn btn-primary" id="btn-goto-ch2" style="margin-bottom:8px;">🏮 续行第二章 · 纸郎归家（继承卡组与因果）</button>' +
+      '<button class="btn btn-ghost" id="btn-back-title">返回主界面</button>'
     );
+    document.getElementById("btn-goto-ch2").onclick = () => { closeModal(); startChapter2Run(true); };
     document.getElementById("btn-back-title").onclick = () => { closeModal(); renderTitle(); };
+  }
+
+  function showChapter2BlackScreenEnding(endingId, foleySfx, epilogueText, bonusSparks) {
+    if (foleySfx) playSfx(foleySfx);
+    const endingDef = (DATA.codex && DATA.codex.endings || []).find(e => e.id === endingId) || {
+      id: endingId, name: "第二章终 · 纸郎归家", art: "bg_c2_11_ending_dawn_gate"
+    };
+    openModal(
+      '<div style="background:#050608;border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:24px 16px;text-align:center;">' +
+        '<div style="font-size:12px;letter-spacing:3px;color:#8e9ba3;margin-bottom:8px;">天 明 余 韵</div>' +
+        '<h3 class="modal-title" style="margin-bottom:14px;">' + endingDef.name + '</h3>' +
+        '<div class="dialogue-text" style="text-align:left;background:transparent;border:none;padding:4px 0 18px;">' + epilogueText + '</div>' +
+        '<button class="btn btn-primary" id="btn-c2-end-settle">收录结局绘卷</button>' +
+      '</div>'
+    );
+    document.getElementById("btn-c2-end-settle").onclick = () => {
+      closeModal();
+      finishChapter2(endingId, bonusSparks);
+    };
+  }
+
+  function finishChapter2(endingId, bonusSparks) {
+    const r = store.run;
+    const endingDef = (DATA.codex && DATA.codex.endings || []).find(e => e.id === endingId) || {
+      id: endingId, name: "第二章 · 纸郎归家", art: "bg_c2_11_ending_dawn_gate"
+    };
+    if (store.meta.unlockedEndings.indexOf(endingId) < 0) {
+      store.meta.unlockedEndings.push(endingId);
+    }
+    unlockCodexScene(endingDef.art);
+    const gainedSparks = 4 + (r.tier || 0) * 2 + (bonusSparks || 0);
+    store.meta.sparks = (store.meta.sparks || 0) + gainedSparks;
+    store.meta.runsCompleted++;
+    if ((r.tier || 0) > (store.meta.maxClearedTier ?? -1)) {
+      store.meta.maxClearedTier = r.tier || 0;
+    }
+    r.active = false;
+    persistState();
+    playSfx("levelup");
+
+    openModal(
+      '<h3 class="modal-title">' + endingDef.name + '</h3>' +
+      '<img class="dialogue-art" src="' + (ASSETS[endingDef.art] || ASSETS.bg_c2_11_ending_dawn_gate) + '" alt="' + endingDef.name + '" />' +
+      '<div class="dialogue-text">' +
+        '第二章《纸郎归家》已落幕（' + DATA.nightmares[r.tier || 0].name + '）。<br>' +
+        '最终等级 <strong>Lv.' + r.level + '</strong>，仁心 <strong>' + r.renxin + '</strong>，执念 <strong>' + r.zhinian + '</strong>，牌库 <strong>' + r.deck.length + '</strong> 张，机缘 <strong>' + r.blessings.length + '</strong> 件。<br><br>' +
+        '获得 <strong>✦ ' + gainedSparks + ' 点青灯星火</strong>' + (bonusSparks > 0 ? '（含结局奖励 +' + bonusSparks + '）' : '') + '，绘卷已收入《兰若志异录》！' +
+      '</div>' +
+      '<button class="btn btn-primary" id="btn-back-title-c2">返回主界面</button>'
+    );
+    document.getElementById("btn-back-title-c2").onclick = () => { closeModal(); renderTitle(); };
   }
 
   // --- Combat Engine ---
@@ -4657,7 +5140,14 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     combat.pendingBossTransform = false;
     combat.busy = true;
     combat.enemyPhase = 2;
-    combat.enemyArmor += 10;
+    const isRuyan = combat.enemy && combat.enemy.id === "c2_ruyan";
+    combat.enemyArmor += isRuyan ? 25 : 10;
+    if (isRuyan) {
+      combat.enemyVuln = 0;
+      combat.enemyPoison = 0;
+      combat.enemyBurn = 0;
+      playSfx("sfx_c2_thread_snap");
+    }
     combat.intentIndex = 0;
     syncChargeForCurrentIntent();
     renderCombat();
@@ -4665,7 +5155,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (!combat || combat.id !== cid) return;
     combat.busy = false;
     renderCombat();
-    floatPop("🛡️ 枯槐护甲 +10", "#a7ddf5", "enemy");
+    floatPop(isRuyan ? "🩸 百衲拼魂 +25甲" : "🛡️ 枯槐护甲 +10", "#a7ddf5", "enemy");
   }
 
   async function startPlayerTurn() {
@@ -4696,6 +5186,30 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       showToast("赶尸铃客「摄魂铃音」：未装备器物，本回合行动力 -1！");
     }
     combat.ap = baseAp;
+    if (combat.turn === 1) {
+      if (hasBlessing("bl_c2_alchemy_gourd")) {
+        r.hp = Math.max(1, r.hp - 3);
+        floatPop("🏺 丹炉反噬 -3血", "#ff8d7a", "player");
+      }
+      if (hasBlessing("bl_c2_blood_veil")) {
+        combat.discardPile.push({ uid: nextUid(), id: "c2_curse_redthread", star: 1, temp: true });
+        floatPop("🩸 百衲红盖头 +红线缠指", "#ff7a99", "player");
+      }
+      if (hasBlessing("bl_c2_fox_pouch")) {
+        drawCards(2);
+        floatPop("🦊 赤狐香囊 抽2", "#ffad75", "player");
+      }
+    }
+    if (combat.enemy && combat.enemy.passiveId === "c2_xuanchen_alchemy") {
+      combat.enemyArmor += 8;
+      floatPop("🏺 偷天丹炉 +8甲", "#a7ddf5", "enemy");
+    } else if (combat.enemy && combat.enemy.passiveId === "c2_matriarch_passive") {
+      combat.enemyArmor += 10;
+      floatPop("🕸️ 万丝牵傀 +10甲", "#a7ddf5", "enemy");
+    }
+    combat.firstCardHairpinUsed = false;
+    combat.fanCounterUsed = false;
+    combat.operaSleeveUsed = false;
 
     if (r.usesMana) {
       const cidMana = getRunClassId();
@@ -4836,6 +5350,7 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     playSfx(fullBlocked ? "shield" : ((opts && opts.isPoison) ? "poison" : (opts && opts.isBleed) ? "bleed" : (opts && opts.isBurn) ? "fire" : (pierce ? "pierce" : "hit")));
     spawnSlashVfx(pierce || (opts && opts.isPoison));
 
+    if (rem > 0) triggerEnemyHurtFx();
     const wrap = document.getElementById("enemy-card-wrap");
     const flash = document.getElementById("enemy-flash");
     if (wrap) { wrap.classList.remove("hit"); void wrap.offsetWidth; wrap.classList.add("hit"); }
@@ -4866,7 +5381,25 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
       }
     }
 
-    if (combat.enemy.isBoss && combat.enemy.artPhase2 && combat.enemyPhase === 1 && combat.enemyHp > 0 && combat.enemyHp <= Math.floor(combat.enemyMaxHp / 2)) {
+    if (pid === "c2_fan_counter" && opts && opts.isAttack && !combat.fanCounterUsed && combat.enemyHp > 0) {
+      combat.fanCounterUsed = true;
+      combat.enemyArmor += 6;
+      floatPop("🪭 落第妒心 +6甲", "#a7ddf5", "enemy");
+    }
+    if (pid === "c2_mirror_reflect" && hadArmor && opts && opts.isAttack && combat.enemyHp > 0) {
+      store.run.hp = Math.max(0, store.run.hp - 3);
+      triggerPlayerHitVfx();
+      floatPop("🪞 铜镜反伤 -3血", "#ff8d7a", "player");
+      if (store.run.hp <= 0) { onPlayerDefeated(); return; }
+    }
+    if (pid === "c2_matriarch_passive" && (pierce || (opts && opts.isBurn)) && combat.enemyArmor > 0) {
+      combat.enemyArmor = Math.max(0, combat.enemyArmor - 6);
+      floatPop("🔥 烧断红线 -6甲", "#ffad66", "enemy");
+    }
+    const p2Threshold = (combat.enemy.id === "c2_ruyan")
+      ? Math.min(90, Math.floor(combat.enemyMaxHp * 0.45))
+      : Math.floor(combat.enemyMaxHp / 2);
+    if (combat.enemy.isBoss && combat.enemy.artPhase2 && combat.enemyPhase === 1 && combat.enemyHp > 0 && combat.enemyHp <= p2Threshold) {
       combat.pendingBossTransform = true;
     }
   }
@@ -4978,6 +5511,10 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     const inst = combat.hand[handIdx];
     if (!inst) return;
     const def = CARD_MAP[inst.id];
+    if (def.effectKey === "c2_curse_redthread") {
+      showToast("「红线缠指」无法主动打出！");
+      return;
+    }
     const starIdx = Math.max(0, Math.min(2, (inst.star || 1) - 1));
     const ct = def.costType || "ap";
     const isExhaustMana = !!(def.tags && def.tags.includes("exhaust_mana"));
@@ -5036,6 +5573,41 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         : document.getElementById("player-bar");
     if (fromRect && targetEl) spawnCardFly(fromRect, targetEl, def.type);
 
+    // Redthread recoil on attack played
+    if (def.type === "attack") {
+      const rtCount = combat.hand.filter(c => c.id === "c2_curse_redthread").length;
+      if (rtCount > 0) {
+        const mult = (combat.enemy && combat.enemy.passiveId === "c2_matriarch_passive") ? 2 : 1;
+        const rtDmg = rtCount * 2 * mult;
+        store.run.hp = Math.max(0, store.run.hp - rtDmg);
+        triggerPlayerHitVfx();
+        floatPop("🩸 红线缠指 -" + rtDmg, "#ff7a99", "player");
+        if (store.run.hp <= 0) { onPlayerDefeated(); return; }
+      }
+    }
+    if (combat.cardsPlayedThisTurn === 1 && hasBlessing("bl_c2_silver_hairpin") && combat.enemyHp > 0) {
+      applyEnemyVuln(2);
+      floatPop("🧷 照骨银簪 +2破绽", "#ffe7a3", "enemy");
+    }
+    if (combat.cardsPlayedThisTurn === 3 && hasBlessing("bl_c2_plum_tassel") && combat.enemyHp > 0) {
+      dealDamageToEnemy(7, true, "梅园剑穗");
+    }
+    if (def.effectKey === "c2_curse_wine") {
+      combat.nextTurnDrawPenalty = (combat.nextTurnDrawPenalty || 0) + 1;
+      floatPop("🍶 饮下迷酒（下回合抽-1）", "#deb8ff", "player");
+    } else if (def.effectKey === "c2_curse_failed_scroll") {
+      floatPop("🔥 焚毁落榜朱卷", "#ffad66", "player");
+    } else if (def.effectKey === "c2_puzzle_draw") {
+      drawCards(1);
+      floatPop("📜 残缺婚书 抽1", "#ffe7a3", "player");
+    } else if (def.effectKey === "c2_puzzle_armor_draw") {
+      gainPlayerArmor(4);
+      drawCards(1);
+      floatPop("📜 重纸婚书 +4甲 抽1", "#ffe7a3", "player");
+    } else if (def.effectKey === "c2_puzzle_hit_draw") {
+      dealDamageToEnemy(6, true, "沾墨银簪");
+      drawCards(1);
+    }
     if (combat.turn <= 2 && combat.cardsPlayedThisTurn === 1 && hasBlessing("huxian_canxiang")) {
       store.run.hp = Math.min(store.run.maxHp, store.run.hp + 2);
       drawCards(1);
@@ -5725,6 +6297,20 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
         }
         floatPop("魅香 -1", "#ff9cd6", "player");
         if (store.run.hp <= 0) { onPlayerDefeated(); return; }
+      } else if (pid === "c2_lantern_smoke" && combat.cardsPlayedThisTurn > 4) {
+        store.run.hp = Math.max(0, store.run.hp - 3);
+        triggerPlayerHitVfx();
+        floatPop("🏮 胭脂灯烟 -3血", "#ff8d7a", "player");
+        if (store.run.hp <= 0) { onPlayerDefeated(); return; }
+      } else if (pid === "c2_blind_pluck" && (def.type === "action" || def.type === "spell")) {
+        combat.enemyArmor += 2;
+        floatPop("🎻 人筋琴弦 +2甲", "#a7ddf5", "enemy");
+      } else if (pid === "c2_xuanchen_alchemy" && def.type === "spell") {
+        combat.enemyHp = Math.min(combat.enemyMaxHp, combat.enemyHp + 6);
+        floatPop("🏺 丹炉吸灵 +6血", "#8ef0c9", "enemy");
+      } else if (pid === "c2_fox_vengeance" && def.type === "attack") {
+        combat.enemyStr = (combat.enemyStr || 0) + 1;
+        floatPop("🦊 血债难偿 +1力", "#ff9e7d", "enemy");
       }
     }
 
@@ -5750,13 +6336,39 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     }
 
     let curseDmg = 0;
-    combat.hand.forEach(c => { if (c.id === "wangnian") curseDmg += 3; });
+    let failedScrolls = 0;
+    let totalHandCurses = 0;
+    combat.hand.forEach(c => {
+      if (CARD_MAP[c.id] && CARD_MAP[c.id].type === "curse") totalHandCurses++;
+      if (c.id === "wangnian" || c.id === "c2_curse_wine") curseDmg += 3;
+      if (c.id === "c2_curse_failed_scroll") failedScrolls++;
+    });
+    if (hasBlessing("bl_c2_begonia_lamp")) curseDmg = 0;
+    if (combat.enemy && combat.enemy.passiveId === "c2_matriarch_passive") curseDmg *= 2;
     if (curseDmg > 0) {
       r.hp = Math.max(0, r.hp - curseDmg);
       playSfx("curse");
       triggerPlayerHitVfx();
-      floatPop("妄念噬心 -" + curseDmg, "#d79eff", "player");
+      floatPop("邪咒噬心 -" + curseDmg, "#d79eff", "player");
       if (r.hp <= 0) { onPlayerDefeated(); return; }
+    }
+    if (failedScrolls > 0 && combat.enemyHp > 0) {
+      combat.enemyArmor += failedScrolls * 5;
+      floatPop("📜 落榜朱卷 敌+" + (failedScrolls * 5) + "甲", "#deb8ff", "enemy");
+    }
+    if (combat.enemy && combat.enemyHp > 0) {
+      const pidE = combat.enemy.passiveId;
+      if (pidE === "c2_paper_fragile" && combat.enemyArmor === 0) {
+        combat.enemyArmor += 5;
+        floatPop("🏮 重糊浆纸 +5甲", "#a7ddf5", "enemy");
+      } else if (pidE === "c2_troupe_rhythm" && combat.attacksPlayedThisTurn === 0) {
+        combat.enemyHp = Math.min(combat.enemyMaxHp, combat.enemyHp + 10);
+        combat.enemyStr = (combat.enemyStr || 0) + 2;
+        floatPop("🥁 紧锣密鼓 +10血 +2力", "#ffad66", "enemy");
+      } else if (pidE === "c2_xie_passive" && totalHandCurses > 0) {
+        combat.enemyHp = Math.min(combat.enemyMaxHp, combat.enemyHp + 8);
+        floatPop("⚰️ 百家拼骨 +8血", "#8ef0c9", "enemy");
+      }
     }
 
     while (combat.hand.length > 0) {
@@ -5790,6 +6402,11 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (combat.enemy.passiveId === "bride_curse" && combat.turn % 2 === 0) {
       combat.drawPile.push({ uid: nextUid(), id: "zhaohun_zhiqian", star: 1, temp: true });
       floatPop("冥婚 +1纸钱", "#deb8ff", "player");
+    }
+    if (combat.enemy.passiveId === "c2_accountant_tax" && combat.turn % 2 === 0) {
+      combat.enemyStr = (combat.enemyStr || 0) + 2;
+      combat.discardPile.push({ uid: nextUid(), id: "c2_curse_failed_scroll", star: 1, temp: true });
+      floatPop("🧮 利滚利 +2力 +落榜朱卷", "#deb8ff", "enemy");
     }
 
     const intent = getCurrentIntent();
@@ -5950,7 +6567,13 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
             playSfx("player_hit");
             triggerPlayerHitVfx();
             floatPop("受到 -" + rem, "#ff6b57", "player");
-            if (r.hp > 0) onPlayerHpLostInCombat();
+            if (r.hp > 0) {
+              onPlayerHpLostInCombat();
+              if (combat.enemy && (combat.enemy.passiveId === "c2_tailor_stitch" || (combat.enemy.id === "c2_ruyan" && combat.enemyPhase === 2))) {
+                combat.discardPile.push({ uid: nextUid(), id: "c2_curse_redthread", star: 1, temp: true });
+                floatPop("🩸 密针锁肉 +红线缠指", "#ff7a99", "player");
+              }
+            }
           } else {
             playSfx("shield");
             spawnRingVfx(document.getElementById("combat-armor"), "#9ce0ff");
@@ -5990,13 +6613,23 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
           floatPop("敌方护甲 +" + intent.value, "#a7ddf5", "enemy");
           renderCombat();
         } else if (intent.type === "curse" || intent.type === "curse_paper") {
-          const cidCard = intent.type === "curse_paper" ? "zhaohun_zhiqian" : "wangnian";
+          const cidCard = intent.curseId || (intent.type === "curse_paper" ? "zhaohun_zhiqian" : "wangnian");
+          let added = 0;
           for (let i = 0; i < intent.value; i++) {
+            if (hasBlessing("bl_c2_fox_pouch") && (cidCard === "c2_curse_wine" || cidCard === "c2_curse_redthread") && Math.random() < 0.5) {
+              floatPop("🦊 狐火焚咒！", "#ffad75", "player");
+              continue;
+            }
             combat.drawPile.push({ uid: nextUid(), id: cidCard, star: 1, temp: true });
+            added++;
+          }
+          if (added > 0 && hasBlessing("bl_c2_ink_charm")) {
+            gainPlayerArmor(5 * added);
+            if (combat.enemyHp > 0) dealDamageToEnemy(5 * added, true, "避墨符反噬");
           }
           playSfx("curse");
           spawnRingVfx(document.getElementById("enemy-card-wrap"), "#b884eb");
-          floatPop("🌀 " + CARD_MAP[cidCard].name + " +" + intent.value, "#deb8ff", "player");
+          if (added > 0 && CARD_MAP[cidCard]) floatPop("🌀 " + CARD_MAP[cidCard].name + " +" + added, "#deb8ff", "player");
           renderCombat();
         } else if (intent.type === "heal") {
           combat.enemyHp = Math.min(combat.enemyMaxHp, combat.enemyHp + intent.value);
@@ -6592,8 +7225,11 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     if (hasBlessing("bl_js_treasure_bag")) {
       r.coins += 10;
     }
-    if (hasBlessing("bl_ds_shadow_heart")) {
+    if (hasBlessing("bl_ds_shadow_heart") || hasBlessing("bl_c2_begonia_lamp")) {
       r.hp = Math.min(r.maxHp, r.hp + 6);
+    }
+    if (hasBlessing("bl_c2_abacus")) {
+      r.coins += 12;
     }
     // Elites drop a random consumable into the pouch
     if (enemy.isElite) {
@@ -6649,6 +7285,17 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
     };
 
     const afterLevel = () => {
+      // Chapter 2 Boss 柳如烟 -> Hidden Realm A (镜湖喜棺) / B (柳氏血祠) / Dawn Choice
+      if (enemy.id === "c2_ruyan") {
+        if (r.renxin >= 6 || hasBlessing("bl_c2_silver_hairpin")) {
+          openStoryEvent("evt_c2_hidden_a_intro");
+        } else if (r.zhinian >= 6) {
+          openStoryEvent("evt_c2_hidden_b_intro");
+        } else {
+          openStoryEvent("evt_c2_dawn_choice");
+        }
+        return;
+      }
       // Alignment-gated hidden dungeon after defeating 无相老僧
       if (enemy.id === "monk_boss") {
         if (r.renxin >= 5 && r.renxin >= r.zhinian) {
@@ -7022,7 +7669,24 @@ button, .btn, .icon-btn, .skill-btn, .pre-equip-btn, .pouch-btn, .battle-skill-b
 
   // --- Title Screen ---
   function renderTitle() {
-    setBg("bg_01_temple_gate");
+    const selChapter = store.meta.selectedChapter || 1;
+    setBg(selChapter === 2 ? "bg_c2_02_liu_gate" : "bg_01_temple_gate");
+    const subEl = document.getElementById("title-chapter-sub");
+    if (subEl) subEl.textContent = selChapter === 2 ? "第二章 · 纸郎归家" : "第一章 · 暮雨兰若";
+    const chPills = document.getElementById("chapter-pills");
+    if (chPills) {
+      chPills.innerHTML =
+        '<div class="tier-pill' + (selChapter === 1 ? ' active' : '') + '" data-ch="1">第一章 · 暮雨兰若</div>' +
+        '<div class="tier-pill' + (selChapter === 2 ? ' active' : '') + '" data-ch="2">第二章 · 纸郎归家</div>';
+      chPills.querySelectorAll("[data-ch]").forEach(el => {
+        el.onclick = () => {
+          store.meta.selectedChapter = Number(el.getAttribute("data-ch"));
+          persistState();
+          playSfx("ui_click");
+          renderTitle();
+        };
+      });
+    }
     syncSoundButtons();
     playBgm("bgm_explore_late");
     const selCid = getSelectedClassId();
