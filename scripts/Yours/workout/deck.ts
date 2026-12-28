@@ -138,6 +138,25 @@ export function resolveDeckDropIndex(
   return Math.max(0, Math.min(maxIndex, target))
 }
 
+// Apply resistance only to the portion that crosses the first or last card.
+export function deckPosition(start: number, dx: number, width: number, count: number): number {
+  const raw = start + computeDragCardDelta(dx, width)
+  const edge = Math.max(0, Math.min(count - 1, raw))
+  return edge + (raw - edge) * 0.3
+}
+
+export function deckLayers(position: number, count: number) {
+  const front = Math.max(0, Math.min(count - 1, Math.floor(position)))
+  const layers = []
+  for (let index = Math.min(count - 1, front + 4); index >= front; index--) {
+    const d = index - position
+    if (d >= 3.8) continue
+    const contentOpacity = Math.max(0, Math.min(1, 1 - (d - 0.12) / 0.75))
+    layers.push({ index, d, contentOpacity })
+  }
+  return layers
+}
+
 export interface DeckCardPose {
   offsetX: number
   offsetY: number

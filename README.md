@@ -4,6 +4,7 @@
 
 | 脚本 | 简介 | 安装 |
 | --- | --- | --- |
+| [有思 Yours](scripts/Yours) | 离线力量训练记录，支持动作卡组、休息计时和训练海报。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FYours%22%5D) |
 | [青灯考途](scripts/Qingdeng-Kaotu) | 聊斋题材的竖屏肉鸽卡牌。构筑牌组、破招，探索兰若地宫。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FQingdeng-Kaotu%22%5D) |
 | [坦克塔防 HD](scripts/Tank-Defense-HD) | 手绘竖屏塔防，升级主炮、维修阵地，重打关卡挑战三星。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FTank-Defense-HD%22%5D) |
 | [数独之美](scripts/Clear-Sudoku-9) | 9×9 数独，支持每日挑战、笔记和多套主题。 | [安装](https://www.scripting.fun/import_scripts/?urls=%5B%22https%3A%2F%2Fgithub.com%2FMaqiaogongmin%2FScripting%2Ftree%2Fmain%2Fscripts%2FClear-Sudoku-9%22%5D) |

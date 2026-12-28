@@ -39,6 +39,69 @@ export function YoursTabIcon({ tabKey }: { tabKey: TabIconKey }) {
   )
 }
 
+const railItemHeight = 68
+const railGap = 8
+const railStep = railItemHeight + railGap
+
+export function YoursSideRail({ tabs, selected, onSelect, palette, reduceMotion }: {
+  tabs: readonly { key: TabIconKey; title: string }[]
+  selected: string
+  onSelect: (key: TabIconKey) => void
+  palette: YoursPalette
+  reduceMotion: boolean
+}) {
+  const [dragY, setDragY] = useState<number | null>(null)
+  const clampY = (y: number) => Math.max(0, Math.min((tabs.length - 1) * railStep, y - railItemHeight / 2))
+  const y = dragY ?? tabs.findIndex(item => item.key === selected) * railStep
+  return (
+    <VStack spacing={24} padding={{ top: 18 }} frame={{ width: 104 }}>
+      <YoursBrandMark size={40} palette={palette} />
+      <ZStack
+        alignment="top"
+        padding={4}
+        glassEffect={{ glass: UIGlass.regular(), shape: { type: "rect", cornerRadius: 22 } }}
+      >
+        <RoundedRectangle
+          cornerRadius={18}
+          fill="clear"
+          frame={{ width: 80, height: railItemHeight }}
+          glassEffect={{
+            glass: UIGlass.regular().tint(palette.accentSoft).interactive(true),
+            shape: { type: "rect", cornerRadius: 18 },
+          }}
+          offset={{ x: 0, y }}
+          animation={reduceMotion || dragY !== null ? undefined : { animation: Animation.easeOut(0.16), value: y }}
+          allowsHitTesting={false}
+        />
+        <VStack
+          spacing={railGap}
+          simultaneousGesture={DragGesture({ minDistance: 6, coordinateSpace: "local" })
+            .onChanged(({ location }) => setDragY(clampY(location.y)))
+            .onEnded(({ location }) => {
+              setDragY(null)
+              onSelect(tabs[Math.round(clampY(location.y) / railStep)].key)
+            })}
+        >
+          {tabs.map(({ key, title }, index) => (
+            <Button key={key} buttonStyle="plain" action={() => onSelect(key)}>
+              <VStack
+                spacing={5}
+                frame={{ width: 80, height: railItemHeight }}
+                contentShape={{ type: "rect", cornerRadius: 18 }}
+                foregroundStyle={index === Math.round(y / railStep) ? palette.accent : palette.muted}
+              >
+                <YoursTabIcon tabKey={key} />
+                <Text font={12} fontWeight="semibold" lineLimit={1}>{title}</Text>
+              </VStack>
+            </Button>
+          ))}
+        </VStack>
+      </ZStack>
+      <Spacer />
+    </VStack>
+  )
+}
+
 export function YoursBrandMark({
   size = 40,
   palette,

@@ -9,7 +9,7 @@ import {
   Image,
   Label,
   Navigation,
-  NavigationStack,
+  GeometryReader,
   Script,
   Spacer,
   Tab,
@@ -82,7 +82,7 @@ import {
   shouldAutoSync,
 } from "./transfer/server-sync-v2"
 import { exportVault, importVaultInbox } from "./transfer/vault-v1"
-import { YoursBrandMark, YoursTabIcon } from "./ui/glass"
+import { YoursBrandMark, YoursSideRail, YoursTabIcon } from "./ui/glass"
 import { getPalette, LAYOUT, TYPOGRAPHY } from "./ui/theme"
 import { evaluateRestTimer, formatRestCountdown, OVERTIME_HAPTIC_GAP_MS } from "./workout/rest-timer"
 import { WorkoutSessionController } from "./workout/session-controller"
@@ -96,7 +96,7 @@ function emptySummary(): ProfileSummary {
   }
 }
 
-function YoursApp() {
+function YoursApp({ isLandscapeTablet }: { isLandscapeTablet: boolean }) {
   const store = useMemo(() => createStorageAdapter(), [])
   const backupFs = useMemo(() => createBackupFsAdapter(), [])
   const vaultFs = useMemo(() => createVaultFsAdapter(), [])
@@ -154,9 +154,6 @@ function YoursApp() {
   const locale = resolveLocale(localeSetting, systemLang)
   const isDarkSystem = Device.colorScheme === "dark"
   const palette = getPalette(themeMode, isDarkSystem)
-  const isLandscapeTablet =
-    Device.screen.width > Device.screen.height &&
-    Math.min(Device.screen.width, Device.screen.height) >= LAYOUT.tabletShortestSide
 
   async function refreshAll(
     trainingRepo: LocalTrainingRepository,
@@ -583,37 +580,14 @@ function YoursApp() {
   }
 
   const workoutVisible = workoutPresented && controller.isActive
-  const content =
-    workoutVisible ? (
-      <WorkoutModePage
-        controller={controller}
-        exercises={exercises}
-        locale={locale}
-        palette={palette}
-        reduceMotion={reduceMotion}
-        onMinimize={() => setWorkoutPresented(false)}
-        onFinished={async (options) => {
-          controller.clear()
-          setWorkoutPresented(false)
-          await refreshAll(trainingRepo, exerciseRepo)
-          if (options?.openPoster) {
-            setSelectedDateKey(formatLocalDateKey(nowUnixSeconds()))
-            setOpenPosterOnHome(true)
-          }
-          tab.setValue("home")
-        }}
-      />
-    ) : (
-      <TabView
-        selection={tab}
-        tabViewStyle={isLandscapeTablet ? "sidebarAdaptable" : "automatic"}
-        tabViewSidebarHeader={isLandscapeTablet ? <YoursBrandMark size={40} palette={palette} /> : undefined}
-        tint={palette.accent}
-      >
-        <Tab
-          value="home"
-          label={<Label title={t(locale, "tabHome")} icon={<YoursTabIcon tabKey="home" />} />}
-        >
+  const tabs = [
+    { key: "home", title: t(locale, "tabHome") },
+    { key: "plan", title: t(locale, "tabPlan") },
+    { key: "exercises", title: t(locale, "tabExercises") },
+    { key: "profile", title: t(locale, "tabProfile") },
+  ] as const
+  const pages = {
+    home: (
           <HomePage
             dailyRecords={dailyRecords}
             selectedDateKey={selectedDateKey}
@@ -634,11 +608,8 @@ function YoursApp() {
             onOpenActiveWorkout={() => setWorkoutPresented(true)}
             onDataChanged={async () => { await refreshAll(trainingRepo, exerciseRepo) }}
           />
-        </Tab>
-        <Tab
-          value="plan"
-          label={<Label title={t(locale, "tabPlan")} icon={<YoursTabIcon tabKey="plan" />} />}
-        >
+    ),
+    plan: (
           <PlanPage
             routines={routines}
             repo={trainingRepo}
@@ -652,11 +623,8 @@ function YoursApp() {
             }}
             onChanged={async () => { await refreshAll(trainingRepo, exerciseRepo) }}
           />
-        </Tab>
-        <Tab
-          value="exercises"
-          label={<Label title={t(locale, "tabExercises")} icon={<YoursTabIcon tabKey="exercises" />} />}
-        >
+    ),
+    exercises: (
           <ExerciseLibraryPage
             exercises={exercises}
             repo={exerciseRepo}
@@ -668,11 +636,8 @@ function YoursApp() {
             onOpenSheet={setExerciseSheet}
             onChanged={async () => { await refreshAll(trainingRepo, exerciseRepo) }}
           />
-        </Tab>
-        <Tab
-          value="profile"
-          label={<Label title={t(locale, "tabProfile")} icon={<YoursTabIcon tabKey="profile" />} />}
-        >
+    ),
+    profile: (
           <ProfilePage
             summary={summary}
             volumeRange={volumeRange}
@@ -709,9 +674,49 @@ function YoursApp() {
               setProfileSheet(sheet)
             }}
           />
-        </Tab>
+    ),
+  }
+  const content = workoutVisible ? (
+    <WorkoutModePage
+      controller={controller}
+      exercises={exercises}
+      locale={locale}
+      palette={palette}
+      reduceMotion={reduceMotion}
+      onMinimize={() => setWorkoutPresented(false)}
+      onFinished={async (options) => {
+        controller.clear()
+        setWorkoutPresented(false)
+        await refreshAll(trainingRepo, exerciseRepo)
+        if (options?.openPoster) {
+          setSelectedDateKey(formatLocalDateKey(nowUnixSeconds()))
+          setOpenPosterOnHome(true)
+        }
+        tab.setValue("home")
+      }}
+    />
+  ) : (
+    <HStack spacing={0}>
+      {isLandscapeTablet ? (
+        <YoursSideRail
+          tabs={tabs}
+          selected={tab.value}
+          onSelect={key => { if (tab.value !== key) tab.setValue(key) }}
+          palette={palette}
+          reduceMotion={reduceMotion}
+        />
+      ) : null}
+      <TabView selection={tab} tabViewStyle="tabBarOnly" tabBarMinimizeBehavior="never" tint={palette.accent}>
+        {tabs.map(({ key, title }) => (
+          <Tab key={key} value={key} label={<Label title={title} icon={<YoursTabIcon tabKey={key} />} />}>
+            <ZStack toolbarVisibility={{ visibility: isLandscapeTablet ? "hidden" : "visible", bars: ["tabBar"] }}>
+              {pages[key]}
+            </ZStack>
+          </Tab>
+        ))}
       </TabView>
-    )
+    </HStack>
+  )
 
   const isRestingBubble = Boolean(restEval?.active && !controller.finished)
   const isOvertimeBubble = Boolean(isRestingBubble && restEval?.isOvertime)
@@ -723,7 +728,6 @@ function YoursApp() {
       : formatDuration(controller.getSummaryCounts().totalElapsedSeconds)
 
   return (
-    <NavigationStack>
       <ZStack
         alignment="bottom"
         frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
@@ -839,14 +843,17 @@ function YoursApp() {
           />
         ) : null}
       </ZStack>
-    </NavigationStack>
   )
 }
 
 void (async () => {
   try {
     await Navigation.present({
-      element: <YoursApp />,
+      element: (
+        <GeometryReader>
+          {({ size }) => <YoursApp isLandscapeTablet={size.width > size.height && size.height >= LAYOUT.tabletShortestSide} />}
+        </GeometryReader>
+      ),
       modalPresentationStyle: "fullScreen",
     })
   } finally {

@@ -48,7 +48,8 @@ import {
 } from "../ui/workout-components"
 import {
   computeCardPose,
-  computeDragCardDelta,
+  deckPosition,
+  deckLayers,
   DECK_SUCCESS_DWELL_MS,
   resolveDeckDropIndex,
 } from "../workout/deck"
@@ -529,18 +530,10 @@ export function WorkoutModePage({
         const summaryLeft = (viewW - summaryMaxW) / 2
         const moodBarWidth = Math.max(220, summaryMaxW - 44)
 
-        const dragDelta = computeDragCardDelta(dragX, cardStageW)
-        const effectivePos = scrubPos ?? currentIdx - dragDelta
+        const effectivePos = scrubPos ?? deckPosition(currentIdx, dragX, cardStageW, cards.length)
         const parallaxDx = (currentIdx - effectivePos) * 70
-        const frontPose = computeCardPose(-dragDelta, cardStageW, cardHeight)
-        const rearIndices = [currentIdx + 3, currentIdx + 2, currentIdx + 1].filter(
-          (idx) => idx >= 0 && idx < cards.length,
-        )
-        const prevCard = currentIdx > 0 && dragX > 2 ? cards[currentIdx - 1] : null
-        const prevPose = computeCardPose(-1 - dragDelta, cardStageW, cardHeight)
-        const isRestingOnFront = Boolean(
-          isRestingActive && restTargetFlat != null && restTargetFlat === currentIdx,
-        )
+        const previewIndex = Math.max(0, Math.min(cards.length - 1, Math.round(effectivePos)))
+        const settled = dragX === 0 && scrubPos == null
 
         return (
           <ZStack
@@ -816,8 +809,8 @@ export function WorkoutModePage({
                     items={scrubberItems}
                     setsPerExercise={setsPerExercise}
                     exerciseLabels={exerciseLabels}
-                    activeExerciseIndex={currentCard?.exerciseIndex ?? 0}
-                    viewedFlatIndex={currentIdx}
+                    activeExerciseIndex={cards[previewIndex]?.exerciseIndex ?? 0}
+                    viewedFlatIndex={effectivePos}
                     restElapsedFraction={restElapsedFraction}
                     isResting={isRestingActive}
                     trackWidth={scrubberTrackW}
@@ -825,12 +818,9 @@ export function WorkoutModePage({
                     palette={palette}
                     reduceMotion={reduceMotion}
                     onScrubPreview={(pos) => setScrubPos(pos)}
-                    onSelectFlat={(idx) => {
-                      controller.jumpToFlat(idx)
-                      setTick((n) => n + 1)
-                    }}
                     onScrubEnd={(target) => {
                       setScrubPos(null)
+                      if (target === currentIdx) return
                       controller.jumpToFlat(target)
                       setTick((n) => n + 1)
                     }}
@@ -850,10 +840,7 @@ export function WorkoutModePage({
                           const dx = val.translation.width
                           const dy = val.translation.height
                           if (dragX === 0 && Math.abs(dy) > Math.abs(dx)) return
-                          const atEdge =
-                            (currentIdx === 0 && dx > 0) ||
-                            (currentIdx === cards.length - 1 && dx < 0)
-                          setDragX(atEdge ? dx * 0.3 : dx)
+                          setDragX(dx)
                         })
                         .onEnded((val) => {
                           if (
@@ -877,235 +864,89 @@ export function WorkoutModePage({
                           }
                         })}
                     >
-                      {/* Up to 3 rear stacked cards folded neatly & peeking ~15/30/45pt above */}
-                      {rearIndices.map((idx) => {
-                        const rearCard = cards[idx]
-                        if (!rearCard) return null
-                        const d = idx - currentIdx - dragDelta
-                        const pose = computeCardPose(Math.max(0, d), cardStageW, cardHeight)
-                        const showRearContent =
-                          idx === currentIdx + 1 &&
-                          (dragX < -2 || scrubPos != null || d < 0.96)
-                        const contentOpacity =
-                          d <= 0.12 ? 1 : Math.max(0.35, Math.min(1, (1 - d) * 1.4 + 0.35))
-                        const isRestingOnRear = Boolean(
-                          isRestingActive && restTargetFlat != null && restTargetFlat === idx,
-                        )
+                      {deckLayers(effectivePos, cards.length).map(({ index, d, contentOpacity }) => {
+                        const card = cards[index]
+                        const pose = computeCardPose(d, cardStageW, cardHeight)
+                        const editable = settled && index === currentIdx
+                        const resting = isRestingActive && restTargetFlat === index
                         return (
                           <ZStack
-                            key={`rear-${rearCard.exerciseIndex}-${rearCard.setIndex}`}
-                            offset={{ x: 0, y: pose.offsetY }}
+                            key={`set-${card.exerciseIndex}-${card.setIndex}`}
+                            offset={{ x: pose.offsetX, y: pose.offsetY }}
                             scaleEffect={pose.scale}
+                            rotationEffect={reduceMotion ? 0 : pose.rotateZDeg}
                             opacity={pose.opacity}
-                            allowsHitTesting={false}
+                            allowsHitTesting={editable}
+                            animation={settled && !reduceMotion ? {
+                              animation: Animation.spring({ response: 0.32, dampingFraction: 0.78 }),
+                              value: effectivePos,
+                            } : undefined}
                           >
                             <YoursWorkoutCardSurface
                               width={cardStageW}
                               height={cardHeight}
                               radius={WORKOUT_CARD_RADIUS}
-                              status={rearCard.status}
+                              status={card.status}
                               dimAlpha={pose.dim}
                               palette={palette}
                             >
-                              {showRearContent ? (
-                                <ZStack
-                                  frame={{ width: cardStageW, height: cardHeight }}
-                                  opacity={contentOpacity}
-                                  allowsHitTesting={false}
-                                >
-                                  {renderCardInterior(rearCard, cardStageW, cardHeight, false)}
-                                  {isRestingOnRear ? (
-                                    <ZStack
-                                      frame={{ width: cardStageW, height: cardHeight }}
-                                      allowsHitTesting={false}
-                                    >
-                                      <YoursWorkoutRestFrostLayer
-                                        active={true}
-                                        remainingFraction={restEval.progress}
-                                        deadlineMs={controller.restTimer.deadlineMs}
-                                        plannedSeconds={controller.restTimer.plannedSeconds}
-                                        cardWidth={cardStageW}
-                                        cardHeight={cardHeight}
-                                        palette={palette}
-                                        reduceMotion={reduceMotion}
-                                        blurredCardContent={renderCardInterior(
-                                          rearCard,
-                                          cardStageW,
-                                          cardHeight,
-                                          false,
-                                        )}
-                                      />
-                                      <VStack
-                                        padding={{ horizontal: 14, bottom: 14 }}
-                                        frame={{ width: cardStageW, height: cardHeight }}
-                                      >
-                                        <Spacer />
-                                        <YoursWorkoutRestControlBar
-                                          countdownText={formatRestCountdown(
-                                            restEval.remainingSeconds,
-                                          )}
-                                          locale={locale}
-                                          palette={palette}
-                                          onAdjust={() => {}}
-                                          onSkip={() => {}}
-                                        />
-                                      </VStack>
-                                    </ZStack>
-                                  ) : null}
-                                </ZStack>
-                              ) : undefined}
-                            </YoursWorkoutCardSurface>
-                          </ZStack>
-                        )
-                      })}
+                              {contentOpacity > 0 ? (
+                              <ZStack frame={{ width: cardStageW, height: cardHeight }} opacity={contentOpacity}>
+                                {/* Sharp editable card content */}
+                                {renderCardInterior(card, cardStageW, cardHeight, editable)}
 
-                      {/* Previous card slides in from left ONLY while actively dragging right */}
-                      {prevCard ? (
-                        <ZStack
-                          key={`prev-${prevCard.exerciseIndex}-${prevCard.setIndex}`}
-                          offset={{ x: prevPose.offsetX * 0.92, y: prevPose.offsetY }}
-                          rotationEffect={reduceMotion ? 0 : Math.max(-15, prevPose.rotateZDeg)}
-                          opacity={Math.max(0.85, prevPose.opacity)}
-                          allowsHitTesting={false}
-                        >
-                          <YoursWorkoutCardSurface
-                            width={cardStageW}
-                            height={cardHeight}
-                            radius={WORKOUT_CARD_RADIUS}
-                            status={prevCard.status}
-                            palette={palette}
-                          >
-                            <ZStack
-                              frame={{ width: cardStageW, height: cardHeight }}
-                              allowsHitTesting={false}
-                            >
-                              {renderCardInterior(prevCard, cardStageW, cardHeight, false)}
-                              {isRestingActive && restTargetFlat === currentIdx - 1 ? (
-                                <ZStack
-                                  frame={{ width: cardStageW, height: cardHeight }}
-                                  allowsHitTesting={false}
-                                >
-                                  <YoursWorkoutRestFrostLayer
-                                    active={true}
-                                    remainingFraction={restEval.progress}
-                                    deadlineMs={controller.restTimer.deadlineMs}
-                                    plannedSeconds={controller.restTimer.plannedSeconds}
-                                    cardWidth={cardStageW}
-                                    cardHeight={cardHeight}
-                                    palette={palette}
-                                    reduceMotion={reduceMotion}
-                                    blurredCardContent={renderCardInterior(
-                                      prevCard,
-                                      cardStageW,
-                                      cardHeight,
-                                      false,
-                                    )}
-                                  />
+                                {/* Real Gaussian-blurred wavy water-level rest frost */}
+                                <YoursWorkoutRestFrostLayer
+                                  active={resting}
+                                  remainingFraction={resting ? restEval.progress : 0}
+                                  deadlineMs={controller.restTimer.deadlineMs}
+                                  plannedSeconds={controller.restTimer.plannedSeconds}
+                                  cardWidth={cardStageW}
+                                  cardHeight={cardHeight}
+                                  palette={palette}
+                                  reduceMotion={reduceMotion}
+                                  blurredCardContent={renderCardInterior(
+                                    card,
+                                    cardStageW,
+                                    cardHeight,
+                                    false,
+                                  )}
+                                />
+
+                                {/* Bottom floating rest control bar */}
+                                {resting ? (
                                   <VStack
                                     padding={{ horizontal: 14, bottom: 14 }}
                                     frame={{ width: cardStageW, height: cardHeight }}
                                   >
                                     <Spacer />
                                     <YoursWorkoutRestControlBar
-                                      countdownText={formatRestCountdown(
-                                        restEval.remainingSeconds,
-                                      )}
+                                      countdownText={formatRestCountdown(restEval.remainingSeconds)}
                                       locale={locale}
                                       palette={palette}
-                                      onAdjust={() => {}}
-                                      onSkip={() => {}}
+                                      onAdjust={(delta) => {
+                                        controller.adjustRest(delta)
+                                        setTick((n) => n + 1)
+                                      }}
+                                      onSkip={async () => {
+                                        await controller.skipRest()
+                                        setTick((n) => n + 1)
+                                      }}
                                     />
                                   </VStack>
-                                </ZStack>
-                              ) : null}
-                            </ZStack>
-                          </YoursWorkoutCardSurface>
-                        </ZStack>
-                      ) : null}
+                                ) : null}
 
-                      {/* Front Interactive State-Tinted Glass Set Card */}
-                      <ZStack
-                        offset={{
-                          x: dragX,
-                          y: dragX < 0 ? Math.min(20, (-dragX / cardStageW) * 18) : 0,
-                        }}
-                        rotationEffect={
-                          reduceMotion
-                            ? 0
-                            : Math.max(-12, Math.min(12, frontPose.rotateZDeg * 0.7))
-                        }
-                        animation={
-                          dragX === 0 && !reduceMotion
-                            ? {
-                                animation: Animation.spring({
-                                  response: 0.32,
-                                  dampingFraction: 0.78,
-                                }),
-                                value: currentIdx,
-                              }
-                            : undefined
-                        }
-                      >
-                        <YoursWorkoutCardSurface
-                          width={cardStageW}
-                          height={cardHeight}
-                          radius={WORKOUT_CARD_RADIUS}
-                          status={currentCard.status}
-                          palette={palette}
-                        >
-                          <ZStack frame={{ width: cardStageW, height: cardHeight }}>
-                            {/* Sharp editable card content */}
-                            {renderCardInterior(currentCard, cardStageW, cardHeight, true)}
-
-                            {/* Real Gaussian-blurred wavy water-level rest frost */}
-                            <YoursWorkoutRestFrostLayer
-                              active={isRestingOnFront}
-                              remainingFraction={isRestingOnFront ? restEval.progress : 0}
-                              deadlineMs={controller.restTimer.deadlineMs}
-                              plannedSeconds={controller.restTimer.plannedSeconds}
-                              cardWidth={cardStageW}
-                              cardHeight={cardHeight}
-                              palette={palette}
-                              reduceMotion={reduceMotion}
-                              blurredCardContent={renderCardInterior(
-                                currentCard,
-                                cardStageW,
-                                cardHeight,
-                                false,
-                              )}
-                            />
-
-                            {/* Bottom floating rest control bar */}
-                            {isRestingOnFront ? (
-                              <VStack
-                                padding={{ horizontal: 14, bottom: 14 }}
-                                frame={{ width: cardStageW, height: cardHeight }}
-                              >
-                                <Spacer />
-                                <YoursWorkoutRestControlBar
-                                  countdownText={formatRestCountdown(restEval.remainingSeconds)}
-                                  locale={locale}
-                                  palette={palette}
-                                  onAdjust={(delta) => {
-                                    controller.adjustRest(delta)
-                                    setTick((n) => n + 1)
-                                  }}
-                                  onSkip={async () => {
-                                    await controller.skipRest()
-                                    setTick((n) => n + 1)
-                                  }}
-                                />
-                              </VStack>
-                            ) : null}
-
-                            {/* Rest-complete diagonal specular sheen */}
-                            <YoursWorkoutSheenOverlay
-                              triggerId={sheenTriggerId}
-                              reduceMotion={reduceMotion}
-                            />
+                                {/* Rest-complete diagonal specular sheen */}
+                                {editable ? <YoursWorkoutSheenOverlay
+                                  triggerId={sheenTriggerId}
+                                  reduceMotion={reduceMotion}
+                                /> : null}
+                              </ZStack>
+                              ) : undefined}
+                            </YoursWorkoutCardSurface>
                           </ZStack>
-                        </YoursWorkoutCardSurface>
-                      </ZStack>
+                        )
+                      })}
                     </ZStack>
                   ) : null}
                   <Spacer />

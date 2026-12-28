@@ -395,7 +395,6 @@ export function YoursWorkoutScrubber({
   locale,
   palette,
   reduceMotion,
-  onSelectFlat,
   onScrubPreview,
   onScrubEnd,
 }: {
@@ -410,8 +409,7 @@ export function YoursWorkoutScrubber({
   locale: AppLocale
   palette: YoursPalette
   reduceMotion: boolean
-  onSelectFlat: (flatIndex: number) => void
-  onScrubPreview?: (pos: number) => void
+  onScrubPreview: (pos: number) => void
   onScrubEnd?: (targetFlat: number) => void
 }) {
   const [dragging, setDragging] = useState(false)
@@ -506,11 +504,10 @@ export function YoursWorkoutScrubber({
             const nextNearest = Math.max(0, Math.min(total - 1, Math.round(nextPos)))
             if (!dragging) setDragging(true)
             setDragPos(nextPos)
-            onScrubPreview?.(nextPos)
+            onScrubPreview(nextPos)
             if (nextNearest !== lastNearestRef.current) {
               lastNearestRef.current = nextNearest
               HapticFeedback.selection()
-              onSelectFlat(nextNearest)
             }
           })
           .onEnded((val) => {
@@ -519,7 +516,6 @@ export function YoursWorkoutScrubber({
             setDragging(false)
             setDragPos(target)
             lastNearestRef.current = target
-            onSelectFlat(target)
             onScrubEnd?.(target)
           })}
       >

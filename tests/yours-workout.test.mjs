@@ -19,7 +19,7 @@ const hooks = registerHooks({
 const { migrateLocalTrainingDatabase } = await import("../scripts/Yours/data/schema.ts")
 const { LocalTrainingRepository } = await import("../scripts/Yours/data/training-repo.ts")
 const { WorkoutSessionController } = await import("../scripts/Yours/workout/session-controller.ts")
-const { computeCardPose, resolveDeckDropIndex } = await import("../scripts/Yours/workout/deck.ts")
+const { computeCardPose, resolveDeckDropIndex, deckPosition, deckLayers } = await import("../scripts/Yours/workout/deck.ts")
 const { computeScrubberGeometry } = await import("../scripts/Yours/workout/scrubber-geometry.ts")
 const { adjustRestTimer, evaluateRestTimer, startRestTimer } = await import("../scripts/Yours/workout/rest-timer.ts")
 hooks.deregister()
@@ -188,6 +188,21 @@ test("mid-workout replacement isolates targeted action block and clears stale dr
 
   const originalDay = await repo.getTrainingDay(day.id)
   assert.equal(originalDay.actions[0].exerciseName, "卧推") // plan untouched
+})
+
+test("deck previews both directions and dampens only the overshoot", () => {
+  assert.equal(deckPosition(1, -153, 360, 4), 1.5)
+  assert.equal(deckPosition(2, 153, 360, 4), 1.5)
+  assert.equal(deckPosition(1, 612, 360, 4), -0.3)
+  assert.equal(deckPosition(2, -612, 360, 4), 3.3)
+  assert.deepEqual(deckLayers(0, 0), [])
+  const layers = deckLayers(5.5, 10)
+  assert.deepEqual(layers.map(l => l.index), [9, 8, 7, 6, 5])
+  assert.equal(layers.at(-1).d, -0.5)
+  assert.equal(layers.at(-1).contentOpacity, 1)
+  assert.ok(layers.at(-2).contentOpacity > 0 && layers.at(-2).contentOpacity < 1)
+  assert.equal(layers.at(-3).contentOpacity, 0)
+  assert.equal(deckLayers(3, 4).length, 1)
 })
 
 test("drag drop math & rest timer clamp / single-fire overtime haptic", () => {
