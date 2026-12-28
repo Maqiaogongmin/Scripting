@@ -783,14 +783,7 @@ function WorkoutRecordDetailView({
           const r = Math.max(0, parseInt(ld.reps, 10) || 0)
           const d = Math.max(0, parseInt(ld.duration, 10) || 0)
           const rest = ld.rest.trim() ? Math.max(0, parseInt(ld.rest, 10) || 0) : null
-          await repo.saveSetLog({
-            sessionId: log.sessionId,
-            routineId: log.routineId,
-            dayId: log.dayId,
-            exerciseName: log.exerciseName,
-            actionIndex: log.actionIndex,
-            setIndex: log.setIndex,
-            recordMode: log.recordMode,
+          await repo.updateSetLog(log.id, {
             weight: w,
             reps: r,
             durationSeconds: d,

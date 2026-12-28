@@ -141,6 +141,84 @@ test("v10 to v11 migration preserves existing sessions and initializes empty moo
   assert.equal(row.routine_name_snapshot, "Old Routine")
 })
 
+test("legacy columns are restored before indexing, and history edits by log ID", async (t) => {
+  const training = createNodeDbAdapter()
+  const exercises = createNodeDbAdapter()
+  t.after(() => {
+    training.db.close()
+    exercises.db.close()
+  })
+  await migrateLocalTrainingDatabase(training.adapter)
+  await migrateCustomExercisesDatabase(exercises.adapter)
+
+  // Remove the columns that are absent in the Flutter v3 and v1 migration fixtures.
+  training.db.exec(`
+    DROP INDEX idx_workout_logs_session;
+    ALTER TABLE local_workout_logs DROP COLUMN action_index;
+    PRAGMA user_version = 3;
+    INSERT INTO local_routines (id, name, created_at, updated_at) VALUES (1, 'Legacy', 1700000000, 1700000000);
+    INSERT INTO local_workout_sessions (id, routine_id, started_at, updated_at)
+      VALUES (1, 1, 1700000000, 1700000000);
+    INSERT INTO local_workout_logs
+      (id, session_id, routine_id, exercise_name, set_index, weight, reps, created_at)
+      VALUES (1, 1, 1, 'Bench', 1, 50, 5, 1700000010),
+             (2, 1, 1, 'Squat', 1, 80, 5, 1700000020);
+  `)
+  exercises.db.exec(`
+    DROP INDEX idx_custom_exercises_sync_id;
+    ALTER TABLE custom_exercises DROP COLUMN sync_id;
+    PRAGMA user_version = 1;
+    INSERT INTO custom_exercises
+      (id, chinese_name, body_part, equipment, primary_muscles, description, created_at, updated_at)
+      VALUES (1, '旧动作', '腿', '杠铃', '', '', 1700000000, 1700000000);
+  `)
+
+  await migrateLocalTrainingDatabase(training.adapter)
+  await migrateCustomExercisesDatabase(exercises.adapter)
+  const repo = new LocalTrainingRepository(training.adapter)
+  const exerciseRepo = new CustomExerciseRepository(exercises.adapter)
+  const before = await repo.getLogsForSession(1)
+  const exercise = await exerciseRepo.getById(1)
+
+  assert.equal(await training.adapter.schemaVersion(), 11)
+  assert.equal(await exercises.adapter.schemaVersion(), 2)
+  assert.equal(exercise.chineseName, "旧动作")
+  assert.ok(exercise.syncId)
+  assert.deepEqual(before.map(log => log.actionIndex), [-1, -1])
+  for (const [db, table, index] of [
+    [training.db, "local_workout_logs", "idx_workout_logs_session"],
+    [exercises.db, "custom_exercises", "idx_custom_exercises_sync_id"],
+  ]) {
+    assert.ok(db.prepare(`PRAGMA index_list(${table})`).all().some(row => row.name === index))
+    assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok")
+  }
+
+  await migrateLocalTrainingDatabase(training.adapter)
+  await migrateCustomExercisesDatabase(exercises.adapter)
+  assert.deepEqual(await repo.getLogsForSession(1), before)
+  assert.deepEqual(await exerciseRepo.getById(1), exercise)
+
+  const edited = await repo.updateSetLog(1, {
+    weight: 52,
+    reps: 5,
+    durationSeconds: 0,
+    actualWeight: 52,
+    actualReps: 5,
+    actualDurationSeconds: null,
+    restSeconds: null,
+    note: "历史修订",
+    noteEdited: true,
+  })
+  assert.equal(edited.id, before[0].id)
+  assert.equal(edited.syncId, before[0].syncId)
+  assert.equal(edited.exerciseName, "Bench")
+  assert.equal(edited.weight, 52)
+  assert.equal(edited.note, "历史修订")
+  assert.deepEqual(await repo.getLogsForSession(1), [edited, before[1]])
+  const [event] = await repo.listPendingSyncEvents()
+  assert.equal(event.entity_id, edited.id)
+})
+
 test("routine deletion preserves historical session snapshots; stats exclude free sets and empty sessions", async () => {
   const { adapter } = createNodeDbAdapter()
   await migrateLocalTrainingDatabase(adapter)

@@ -4,7 +4,7 @@
 export const LOCAL_TRAINING_SCHEMA_VERSION = 11
 export const CUSTOM_EXERCISES_SCHEMA_VERSION = 2
 
-export const LOCAL_TRAINING_CREATE_SQL: readonly string[] = [
+const LOCAL_TRAINING_TABLE_SQL: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS local_routines (
     id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     sync_id TEXT NOT NULL DEFAULT '',
@@ -127,13 +127,16 @@ export const LOCAL_TRAINING_CREATE_SQL: readonly string[] = [
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
+]
+
+const LOCAL_TRAINING_INDEX_SQL: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_training_days_routine ON local_training_days (routine_id, week, day)`,
   `CREATE INDEX IF NOT EXISTS idx_workout_sessions_started ON local_workout_sessions (started_at)`,
   `CREATE INDEX IF NOT EXISTS idx_workout_logs_session ON local_workout_logs (session_id, action_index, set_index)`,
   `CREATE INDEX IF NOT EXISTS idx_sync_queue_status ON local_sync_queue (status, id)`,
 ]
 
-export const CUSTOM_EXERCISES_CREATE_SQL: readonly string[] = [
+const CUSTOM_EXERCISES_TABLE_SQL: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS custom_exercises (
     id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     sync_id TEXT NOT NULL DEFAULT '',
@@ -159,6 +162,9 @@ export const CUSTOM_EXERCISES_CREATE_SQL: readonly string[] = [
     caption TEXT NULL,
     created_at INTEGER NOT NULL
   )`,
+]
+
+const CUSTOM_EXERCISES_INDEX_SQL: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_custom_exercises_sync_id ON custom_exercises (sync_id)`,
   `CREATE INDEX IF NOT EXISTS idx_custom_exercise_images_ex ON custom_exercise_images (exercise_id, sort_order)`,
 ]
@@ -205,19 +211,21 @@ async function addColumnIfMissing(
 
 export async function migrateLocalTrainingDatabase(db: MigrationDbLike): Promise<void> {
   const currentVersion = await db.schemaVersion()
-  if (currentVersion === 0) {
-    for (const stmt of LOCAL_TRAINING_CREATE_SQL) {
-      await db.execute(stmt)
-    }
-    await db.execute(`PRAGMA user_version = ${LOCAL_TRAINING_SCHEMA_VERSION}`)
-    return
-  }
-
-  // Ensure all tables exist for any older schema (v1..v10)
-  for (const stmt of LOCAL_TRAINING_CREATE_SQL) {
+  for (const stmt of LOCAL_TRAINING_TABLE_SQL) {
     await db.execute(stmt)
   }
+  if (currentVersion > 0) {
+    await upgradeLocalTrainingColumns(db)
+  }
+  for (const stmt of LOCAL_TRAINING_INDEX_SQL) {
+    await db.execute(stmt)
+  }
+  if (currentVersion < LOCAL_TRAINING_SCHEMA_VERSION) {
+    await db.execute(`PRAGMA user_version = ${LOCAL_TRAINING_SCHEMA_VERSION}`)
+  }
+}
 
+async function upgradeLocalTrainingColumns(db: MigrationDbLike): Promise<void> {
   // Older schema columns matching local_training_database.dart onUpgrade
   await addColumnIfMissing(db, "local_slot_entries", "target_weight", "REAL NULL")
   await addColumnIfMissing(db, "local_slot_entries", "record_mode", "TEXT NOT NULL DEFAULT 'standard'")
@@ -357,21 +365,20 @@ export async function migrateLocalTrainingDatabase(db: MigrationDbLike): Promise
   await db.execute(
     "UPDATE local_sync_queue SET status = 'synced' WHERE entity_sync_id IS NULL OR entity_sync_id = ''"
   )
-
-  if (currentVersion < LOCAL_TRAINING_SCHEMA_VERSION) {
-    await db.execute(`PRAGMA user_version = ${LOCAL_TRAINING_SCHEMA_VERSION}`)
-  }
 }
 
 export async function migrateCustomExercisesDatabase(db: MigrationDbLike): Promise<void> {
   const currentVersion = await db.schemaVersion()
-  for (const stmt of CUSTOM_EXERCISES_CREATE_SQL) {
+  for (const stmt of CUSTOM_EXERCISES_TABLE_SQL) {
     await db.execute(stmt)
   }
   await addColumnIfMissing(db, "custom_exercises", "sync_id", "TEXT NOT NULL DEFAULT ''")
   await db.execute(
     `UPDATE custom_exercises SET sync_id = ${UUID_SQL_EXPR} WHERE sync_id IS NULL OR sync_id = ''`
   )
+  for (const stmt of CUSTOM_EXERCISES_INDEX_SQL) {
+    await db.execute(stmt)
+  }
   if (currentVersion < CUSTOM_EXERCISES_SCHEMA_VERSION) {
     await db.execute(`PRAGMA user_version = ${CUSTOM_EXERCISES_SCHEMA_VERSION}`)
   }

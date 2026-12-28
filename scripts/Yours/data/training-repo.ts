@@ -174,14 +174,7 @@ export interface UpsertRoutineInput {
   }[]
 }
 
-export interface SaveSetLogInput {
-  sessionId: number
-  routineId: number
-  dayId: number | null
-  exerciseName: string
-  actionIndex: number
-  setIndex: number
-  recordMode: RecordMode
+interface SetLogValues {
   weight: number
   reps: number
   durationSeconds: number
@@ -192,6 +185,16 @@ export interface SaveSetLogInput {
   note: string
   noteEdited: boolean
   rir?: number | null
+}
+
+export interface SaveSetLogInput extends SetLogValues {
+  sessionId: number
+  routineId: number
+  dayId: number | null
+  exerciseName: string
+  actionIndex: number
+  setIndex: number
+  recordMode: RecordMode
 }
 
 export class LocalTrainingRepository {
@@ -660,13 +663,30 @@ export class LocalTrainingRepository {
    * exercise blocks remain strictly isolated.
    */
   async saveSetLog(input: SaveSetLogInput): Promise<WorkoutLog> {
-    const now = nowUnixSeconds()
     const existing = await this.db.fetchOne<Row>(
       `SELECT * FROM local_workout_logs
        WHERE session_id = ? AND action_index = ? AND set_index = ?
        ORDER BY id DESC LIMIT 1`,
       [input.sessionId, input.actionIndex, input.setIndex]
     )
+    return this.writeSetLog(input, existing, true)
+  }
+
+  async updateSetLog(logId: number, values: SetLogValues): Promise<WorkoutLog> {
+    const existing = await this.db.fetchOne<Row>(
+      "SELECT * FROM local_workout_logs WHERE id = ?",
+      [logId]
+    )
+    if (!existing) throw new Error(`Workout log ${logId} not found`)
+    return this.writeSetLog({ ...mapLog(existing), ...values }, existing, false)
+  }
+
+  private async writeSetLog(
+    input: SaveSetLogInput,
+    existing: Row | null,
+    clearDraft: boolean,
+  ): Promise<WorkoutLog> {
+    const now = nowUnixSeconds()
     const syncId = existing ? String(existing.sync_id || generateUuid()) : generateUuid()
     const mode = normalizeRecordMode(input.recordMode)
     const steps: TransactionStep[] = []
@@ -727,10 +747,12 @@ export class LocalTrainingRepository {
       })
     }
 
-    steps.push({
-      sql: "DELETE FROM local_workout_set_drafts WHERE session_id = ? AND action_index = ? AND set_index = ?",
-      args: [input.sessionId, input.actionIndex, input.setIndex],
-    })
+    if (clearDraft) {
+      steps.push({
+        sql: "DELETE FROM local_workout_set_drafts WHERE session_id = ? AND action_index = ? AND set_index = ?",
+        args: [input.sessionId, input.actionIndex, input.setIndex],
+      })
+    }
     steps.push({
       sql: "UPDATE local_workout_sessions SET updated_at = ?, sync_status = 'pending' WHERE id = ?",
       args: [now, input.sessionId],
@@ -738,7 +760,9 @@ export class LocalTrainingRepository {
     steps.push(
       this.queueStep(
         "workout_log",
-        `SELECT id FROM local_workout_logs WHERE sync_id = '${syncId.replace(/'/g, "''")}'`,
+        existing
+          ? `SELECT id FROM local_workout_logs WHERE id = ${Number(existing.id)}`
+          : `SELECT id FROM local_workout_logs WHERE sync_id = '${syncId.replace(/'/g, "''")}'`,
         syncId,
         "upsert",
         {
@@ -761,10 +785,9 @@ export class LocalTrainingRepository {
     )
 
     await this.db.transaction(steps)
-    const saved = await this.db.fetchOne<Row>(
-      "SELECT * FROM local_workout_logs WHERE sync_id = ?",
-      [syncId]
-    )
+    const saved = existing
+      ? await this.db.fetchOne<Row>("SELECT * FROM local_workout_logs WHERE id = ?", [Number(existing.id)])
+      : await this.db.fetchOne<Row>("SELECT * FROM local_workout_logs WHERE sync_id = ?", [syncId])
     if (!saved) throw new Error("Failed to read back saved log")
     return mapLog(saved)
   }
