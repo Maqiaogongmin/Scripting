@@ -1,0 +1,33 @@
+有思 Yours for Scripting
+
+# Data Licensing
+
+## `custom_exercises_seed.json`
+
+The exercise identities and English names in this seed trace to the wger
+exercise dataset. The current Chinese descriptions and product-specific fields
+were adapted for Yours.
+
+This file is provided under
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), matching the
+license recorded by wger for the source entries.
+
+Attribution:
+
+| wger exercise ID | English name | Source author |
+| --- | --- | --- |
+| 73 | Bench Press | sistab2 |
+| 184 | Deadlifts | wger.de |
+| 348 | Lateral Raises | wger.de |
+| 458 | Plank | YYCfit / BFad07 |
+| 615 | Squats | wger.de |
+
+Source project: <https://github.com/wger-project/wger>
+
+The numeric IDs are retained for compatibility with existing Yours
+installations and imported data.
+
+## `demo_training_data.json`
+
+This file contains empty arrays only and does not contain personal training
+data.

@@ -1,0 +1,484 @@
+import assert from "node:assert/strict"
+import crypto from "node:crypto"
+import { registerHooks } from "node:module"
+import { DatabaseSync } from "node:sqlite"
+import test from "node:test"
+
+const hooks = registerHooks({
+  resolve(specifier, context, next) {
+    if (
+      (specifier.startsWith("./") || specifier.startsWith("../")) &&
+      !/\.[a-z]+$/i.test(specifier) &&
+      context.parentURL?.includes("/scripts/Yours/")
+    ) {
+      return next(`${specifier}.ts`, context)
+    }
+    return next(specifier, context)
+  },
+})
+
+const { migrateCustomExercisesDatabase, migrateLocalTrainingDatabase } = await import(
+  "../scripts/Yours/data/schema.ts"
+)
+const { LocalTrainingRepository } = await import("../scripts/Yours/data/training-repo.ts")
+const { CustomExerciseRepository } = await import("../scripts/Yours/data/exercise-repo.ts")
+const { createMemoryStore, PREF_KEYS, shouldBackupPreference } = await import(
+  "../scripts/Yours/transfer/preferences.ts"
+)
+const { applyStagedRestoreIfPending, createBackupZip, stageRestoreBackup, validateExtractedBackup } =
+  await import("../scripts/Yours/transfer/backup-v1.ts")
+const { exportVault, importVaultInbox } = await import("../scripts/Yours/transfer/vault-v1.ts")
+const { runServerSync } = await import("../scripts/Yours/transfer/server-sync-v2.ts")
+const { L10N_MESSAGES } = await import("../scripts/Yours/l10n/messages.ts")
+const { WorkoutSessionController } = await import("../scripts/Yours/workout/session-controller.ts")
+hooks.deregister()
+
+function createMemDb(path = ":memory:") {
+  const db = new DatabaseSync(path)
+  db.exec("PRAGMA foreign_keys = ON;")
+  return {
+    async schemaVersion() {
+      return Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0)
+    },
+    async execute(sql, args = []) {
+      if (!args || args.length === 0) db.exec(sql)
+      else db.prepare(sql).run(...args)
+    },
+    async fetchAll(sql, args = []) {
+      return args && args.length > 0 ? db.prepare(sql).all(...args) : db.prepare(sql).all()
+    },
+    async fetchOne(sql, args = []) {
+      return (args && args.length > 0 ? db.prepare(sql).get(...args) : db.prepare(sql).get()) ?? null
+    },
+    async transaction(steps) {
+      db.exec("BEGIN IMMEDIATE")
+      try {
+        for (const s of steps) {
+          const args = s.args ?? []
+          if (args.length === 0) db.exec(s.sql)
+          else db.prepare(s.sql).run(...args)
+        }
+        db.exec("COMMIT")
+      } catch (e) {
+        db.exec("ROLLBACK")
+        throw e
+      }
+    },
+  }
+}
+
+function createMemFs() {
+  const files = new Map() // path -> Uint8Array
+  const zips = new Map() // zipPath -> Map<relPath, Uint8Array>
+  const enc = new TextEncoder()
+  const dec = new TextDecoder()
+
+  const norm = (p) => p.replace(/\/+/g, "/").replace(/\/$/, "")
+  return {
+    files,
+    async exists(p) {
+      const k = norm(p)
+      if (files.has(k) || zips.has(k)) return true
+      const prefix = k + "/"
+      for (const fp of files.keys()) if (fp.startsWith(prefix)) return true
+      return false
+    },
+    async readText(p) {
+      const b = files.get(norm(p))
+      if (!b) throw new Error(`Missing ${p}`)
+      return dec.decode(b)
+    },
+    async writeText(p, content) {
+      files.set(norm(p), enc.encode(content))
+    },
+    async readBytes(p) {
+      const k = norm(p)
+      if (zips.has(k)) return enc.encode("PK\x03\x04ZIP")
+      const b = files.get(k)
+      if (!b) throw new Error(`Missing ${p}`)
+      return b
+    },
+    async writeBytes(p, bytes) {
+      const k = norm(p)
+      if (k.endsWith(".zip") && bytes.length === 7 && dec.decode(bytes).startsWith("PK")) {
+        // preserve existing virtual zip contents if copying staged zip
+        return
+      }
+      files.set(k, new Uint8Array(bytes))
+    },
+    async listDir(dir) {
+      const prefix = norm(dir) + "/"
+      const names = new Set()
+      for (const fp of files.keys()) {
+        if (fp.startsWith(prefix)) {
+          const rest = fp.slice(prefix.length)
+          const first = rest.split("/")[0]
+          if (first) names.add(first)
+        }
+      }
+      return [...names].sort()
+    },
+    async mkdir() {},
+    async remove(p) {
+      const k = norm(p)
+      files.delete(k)
+      zips.delete(k)
+      const prefix = k + "/"
+      for (const fp of [...files.keys()]) {
+        if (fp.startsWith(prefix)) files.delete(fp)
+      }
+    },
+    async move(src, dst) {
+      const sk = norm(src)
+      const dk = norm(dst)
+      const b = files.get(sk)
+      if (!b) throw new Error(`Cannot move missing ${src}`)
+      files.set(dk, b)
+      files.delete(sk)
+    },
+    async zip(srcDir, destZip) {
+      const prefix = norm(srcDir) + "/"
+      const bundle = new Map()
+      for (const [fp, b] of files.entries()) {
+        if (fp.startsWith(prefix)) {
+          bundle.set(fp.slice(prefix.length), new Uint8Array(b))
+        }
+      }
+      zips.set(norm(destZip), bundle)
+    },
+    async unzip(srcZip, destDir) {
+      const bundle = zips.get(norm(srcZip))
+      if (!bundle) throw new Error(`Missing zip ${srcZip}`)
+      const base = norm(destDir)
+      for (const [rel, b] of bundle.entries()) {
+        files.set(`${base}/${rel}`, new Uint8Array(b))
+      }
+    },
+    async sha256(bytes) {
+      return crypto.createHash("sha256").update(bytes).digest("hex")
+    },
+    copyZip(src, dst) {
+      zips.set(norm(dst), new Map(zips.get(norm(src))))
+    },
+  }
+}
+
+test("backup v1 manifest excludes Keychain tokens and supports staged restore validation", async () => {
+  const fs = createMemFs()
+  await fs.writeBytes("/data/local_training.sqlite", new Uint8Array([1, 2, 3, 4]))
+  await fs.writeBytes("/data/custom_exercises.sqlite", new Uint8Array([5, 6, 7]))
+  await fs.writeBytes("/data/images/exercises/bench.png", new Uint8Array([8, 9]))
+
+  const store = createMemoryStore({
+    [PREF_KEYS.themeMode]: "dark",
+    [PREF_KEYS.volumeRange]: "month",
+    [PREF_KEYS.keychainToken]: "SUPER_SECRET_TOKEN",
+  })
+
+  assert.equal(shouldBackupPreference(PREF_KEYS.keychainToken), false)
+  assert.equal(shouldBackupPreference(PREF_KEYS.volumeRange), true)
+
+  const res = await createBackupZip({
+    fs,
+    dataDir: "/data",
+    tempDir: "/tmp",
+    outputZipPath: "/out/backup.zip",
+    store,
+  })
+  assert.equal(res.manifest.format, "yours-backup")
+  assert.equal(res.manifest.formatVersion, 1)
+
+  // Verify extraction & checksum validation, and confirm secret token is absent
+  await fs.unzip("/out/backup.zip", "/verify")
+  const check = await validateExtractedBackup(fs, "/verify")
+  assert.equal(check.valid, true)
+  const appSettings = await fs.readText("/verify/settings/app_settings.json")
+  const syncSettings = await fs.readText("/verify/settings/sync_settings.json")
+  assert.ok(!appSettings.includes("SUPER_SECRET_TOKEN"))
+  assert.ok(!syncSettings.includes("SUPER_SECRET_TOKEN"))
+
+  // Stage and apply restore on next launch
+  const stage = await stageRestoreBackup(fs, "/data", "/tmp", "/out/backup.zip")
+  assert.equal(stage.staged, true)
+  fs.copyZip("/out/backup.zip", "/data/staged-restore.zip")
+  const apply = await applyStagedRestoreIfPending(fs, "/data", "/tmp", createMemoryStore())
+  assert.equal(apply.applied, true)
+  assert.ok(apply.restoredFiles >= 2)
+})
+
+test("vault v1 exports and imports exercises before plans, archiving only succeeded files", async () => {
+  const fs = createMemFs()
+  const tDb = createMemDb()
+  const eDb = createMemDb()
+  await migrateLocalTrainingDatabase(tDb)
+  await migrateCustomExercisesDatabase(eDb)
+  const trainingRepo = new LocalTrainingRepository(tDb)
+  const exerciseRepo = new CustomExerciseRepository(eDb)
+
+  await fs.writeText(
+    "/vault/inbox/01.exercise.json",
+    JSON.stringify({ chineseName: "保加利亚分腿蹲", bodyPart: "腿部", equipment: "哑铃" }),
+  )
+  await fs.writeText(
+    "/vault/inbox/02.plan.json",
+    JSON.stringify({
+      name: "下肢强化",
+      totalWeeks: 4,
+      daysPerWeek: 2,
+      days: [
+        {
+          week: 1,
+          day: 1,
+          name: "腿日",
+          actions: [
+            { exerciseName: "保加利亚分腿蹲", targetSets: 3, targetReps: 10, recordMode: "standard" },
+          ],
+        },
+      ],
+    }),
+  )
+  await fs.writeText("/vault/inbox/03-bad.plan.json", "{not valid json")
+
+  const importRes = await importVaultInbox(fs, "/vault", trainingRepo, exerciseRepo)
+  assert.equal(importRes.importedExercises, 1)
+  assert.equal(importRes.importedPlans, 1)
+  assert.equal(await fs.exists("/vault/inbox/imported/01.exercise.json"), true)
+  assert.equal(await fs.exists("/vault/inbox/imported/02.plan.json"), true)
+  assert.equal(await fs.exists("/vault/inbox/03-bad.plan.json"), true) // failed file stays
+
+  const exported = await exportVault(fs, "/vault-out", trainingRepo, exerciseRepo)
+  assert.equal(exported.planCount, 1)
+  assert.equal(exported.exerciseCount, 1)
+  assert.equal(await fs.exists("/vault-out/manifest.json"), true)
+})
+
+test("server sync v2 guards empty client, pushes queue, dedups self events, and respects tombstones", async () => {
+  const tDb = createMemDb()
+  const eDb = createMemDb()
+  await migrateLocalTrainingDatabase(tDb)
+  await migrateCustomExercisesDatabase(eDb)
+  const trainingRepo = new LocalTrainingRepository(tDb, () => "dev-a")
+  const exerciseRepo = new CustomExerciseRepository(eDb)
+  const store = createMemoryStore({
+    [PREF_KEYS.deviceId]: "dev-a",
+    [PREF_KEYS.serverUrl]: "https://sync.example.com",
+    [PREF_KEYS.serverEnabled]: true,
+  })
+
+  // Empty client must prompt initial restore instead of overwriting remote backup
+  const resGuard = await runServerSync({
+    store,
+    trainingRepo,
+    exerciseRepo,
+    getToken: async () => "tok",
+    transport: {
+      getStatus: async () => ({ protocolVersion: 2, latestSeq: 5, hasBackup: true }),
+      postEvents: async () => ({}),
+      getEvents: async () => ({ events: [], hasMore: false }),
+    },
+  })
+  assert.equal(resGuard.status, "needs_initial_restore")
+
+  // Add a visible routine plus a deleted tombstone routine, then push & pull
+  await trainingRepo.saveRoutine({ name: "可见计划" })
+  const localRoutine = await trainingRepo.saveRoutine({ name: "本地计划" })
+  await trainingRepo.deleteRoutine(localRoutine.id) // tombstone
+
+  let pushed = 0
+  const resSync = await runServerSync({
+    store,
+    trainingRepo,
+    exerciseRepo,
+    getToken: async () => "tok",
+    transport: {
+      getStatus: async () => ({ protocolVersion: 2, latestSeq: 10, hasBackup: true }),
+      postEvents: async (_u, _t, evts) => {
+        pushed = evts.length
+        return { acceptedSeq: 11 }
+      },
+      getEvents: async () => ({
+        hasMore: false,
+        events: [
+          {
+            eventId: "e-self",
+            deviceId: "dev-a",
+            entityType: "routine",
+            entitySyncId: "routine:self",
+            action: "upsert",
+            payload: { syncId: "self", name: "Should Skip" },
+            serverSeq: 11,
+          },
+          {
+            eventId: "e-tomb",
+            deviceId: "dev-b",
+            entityType: "routine",
+            entitySyncId: `routine:${localRoutine.syncId}`,
+            action: "upsert",
+            payload: { syncId: localRoutine.syncId, name: "Should Not Resurrect" },
+            serverSeq: 12,
+          },
+          {
+            eventId: "e-new",
+            deviceId: "dev-b",
+            entityType: "routine",
+            entitySyncId: "routine:remote-1",
+            action: "upsert",
+            payload: { syncId: "remote-1", name: "远端新计划" },
+            serverSeq: 13,
+          },
+        ],
+      }),
+    },
+  })
+
+  assert.equal(resSync.status, "synced")
+  assert.ok(pushed >= 1)
+  assert.equal(resSync.cursor, 13)
+  const visible = await trainingRepo.listRoutines()
+  assert.equal(visible.length, 2)
+  assert.ok(visible.some((r) => r.name === "远端新计划"))
+  assert.ok(visible.some((r) => r.name === "可见计划"))
+  assert.ok(!visible.some((r) => r.name === "Should Not Resurrect"))
+})
+
+test("all 3 l10n locales share identical key set", () => {
+  const zhKeys = Object.keys(L10N_MESSAGES.zh).sort()
+  const enKeys = Object.keys(L10N_MESSAGES.en).sort()
+  const jaKeys = Object.keys(L10N_MESSAGES.ja).sort()
+  assert.deepEqual(enKeys, zhKeys)
+  assert.deepEqual(jaKeys, zhKeys)
+  assert.ok(zhKeys.length > 300)
+})
+
+test(
+  "Flutter backup restores both stores and matches daily detail",
+  { skip: !process.env.YOURS_BACKUP },
+  async (t) => {
+    const { execFileSync } = await import("node:child_process")
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs")
+    const { tmpdir } = await import("node:os")
+    const dir = mkdtempSync(tmpdir() + "/yours-")
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const fs = createMemFs()
+    const read = (path) =>
+      execFileSync("unzip", ["-p", process.env.YOURS_BACKUP, path], { maxBuffer: 128 * 1024 * 1024 })
+    const manifest = read("manifest.json")
+    await fs.writeBytes("/src/manifest.json", manifest)
+    for (const { path } of JSON.parse(manifest).files) await fs.writeBytes("/src/" + path, read(path))
+    await fs.zip("/src", "/backup.zip")
+    const store = createMemoryStore()
+    assert.ok((await stageRestoreBackup(fs, "/data", "/tmp", "/backup.zip")).staged)
+    fs.copyZip("/backup.zip", "/data/staged-restore.zip")
+    const result = await applyStagedRestoreIfPending(fs, "/data", "/tmp", store)
+    assert.ok(result.applied, JSON.stringify(result))
+    const open = (name) => {
+      writeFileSync(dir + "/" + name, fs.files.get("/data/" + name))
+      return createMemDb(dir + "/" + name)
+    }
+    const db = open("local_training.sqlite"),
+      custom = open("custom_exercises.sqlite")
+    await migrateLocalTrainingDatabase(db)
+    await migrateCustomExercisesDatabase(custom)
+    for (const d of [db, custom])
+      assert.equal((await d.fetchOne("pragma integrity_check")).integrity_check, "ok")
+    const repo = new LocalTrainingRepository(db)
+    const exercises = await new CustomExerciseRepository(custom).listExercises()
+    const plans = await repo.listRoutines({ includeArchived: true })
+    for (const plan of plans) {
+      const days = await repo.listDaysForRoutine(plan.id)
+      assert.equal(new Set(days.map((d) => [d.week, d.day].join("-"))).size, days.length)
+      const scheduled = days.filter((day) => day.actions.length)
+      for (const day of scheduled) {
+        const raw = await db.fetchOne(
+          "SELECT * FROM local_training_days WHERE routine_id=? AND week=? AND day=? ORDER BY id DESC LIMIT 1",
+          [plan.id, day.week, day.day],
+        )
+        assert.equal(day.id, raw.id)
+        JSON.parse(raw.actions_json).forEach((a, i) => {
+          assert.ok(day.actions[i].exerciseName)
+          assert.equal(day.actions[i].exerciseName, (a.name ?? a.exerciseName).trim())
+          assert.equal(day.actions[i].restSeconds, a.targetRestSeconds ?? a.restSeconds ?? null)
+        })
+      }
+      assert.equal(plan.scheduledDays, scheduled.length)
+    }
+    const prefs = JSON.parse(read("settings/app_settings.json")).sharedPreferences
+    if (prefs) {
+      assert.equal(store.get(PREF_KEYS.themeMode), prefs.yours_theme_mode)
+      assert.equal(store.get(PREF_KEYS.locale), prefs.yours_locale)
+      assert.equal(
+        store.get(PREF_KEYS.volumeRange),
+        prefs["profile.volumeRange"] ?? prefs["flutter.profile.volumeRange"],
+      )
+      assert.equal(
+        store.get(PREF_KEYS.homeShowCalendar),
+        prefs["home.widgets.calendar"] ?? prefs["flutter.home.widgets.calendar"],
+      )
+    }
+    t.diagnostic(JSON.stringify(plans.filter((p) => !p.archived).map((p) => p.scheduledDays)))
+    const all = await repo.listAllSessionsWithLogs()
+    const days = await repo.getDailyRecords(0, Date.now() / 1000)
+    const profile = await repo.getProfileSummary(Math.floor(Date.now() / 1000))
+    const loggedDays = [...days.values()].filter(d=>d.setCount || d.freeRecordCount)
+    assert.equal(profile.totalWorkoutDays,loggedDays.length)
+    assert.equal(profile.firstWorkoutDayKey,loggedDays[0]?.dateKey ?? null)
+    t.diagnostic(JSON.stringify([plans.length, exercises.length, all.length, days.size]))
+    for (const [key, day] of days) {
+      const sessions = await repo.listSessionsForDate(key)
+      const logs = sessions.flatMap((s) => s.logs)
+      assert.equal(day.freeRecordCount, logs.filter(l=>l.recordMode==="free").length, key)
+      assert.equal(logs.length, day.setCount + day.freeRecordCount, key)
+      assert.equal(day.durationSeconds, sessions.filter(s=>s.logs.length).reduce((sum,{session:s})=>sum+Math.max(0,(s.endedAt??s.startedAt)-s.startedAt),0),key)
+      assert.ok(
+        Math.abs(
+          day.totalVolume -
+            logs.reduce((sum, l) => sum + (l.recordMode === "free" ? 0 : l.weight * l.reps), 0),
+        ) < 0.001,
+        key,
+      )
+      if (key === process.env.YOURS_DAY)
+        t.diagnostic(
+          JSON.stringify([
+            day.totalVolume,
+            day.setCount,
+            day.freeRecordCount,
+            day.durationSeconds,
+            day.mood,
+          ]),
+        )
+    }
+    let completed = 0
+    for (const plan of plans.filter((p) => !p.archived)) {
+      for (const day of await repo.listDaysForRoutine(plan.id)) {
+        if (!day.actions.length) continue
+        const session = await repo.startSessionFromDay(plan.id, day.id)
+        const controller = new WorkoutSessionController({ repo })
+        controller.load(session, [], [])
+        for (const [i, action] of day.actions.entries()) {
+          for (let n = 1; n <= action.targetSets; n++) {
+            const result = await controller.submitSet(i, n, {
+              weightText: String(action.targetWeight ?? 0),
+              repsText: String(action.targetReps || 8),
+              durationText: String(action.targetDurationSeconds || 30),
+              restText: String(action.restSeconds ?? 60),
+            })
+            assert.ok(result.ok, JSON.stringify(result))
+          }
+        }
+        await controller.finishWorkout({ mood: "good" })
+        const saved = await repo.getSessionWithLogs(session.id)
+        assert.equal(saved.session.mood, "good")
+        assert.equal(
+          saved.logs.length,
+          day.actions.reduce((n, a) => n + a.targetSets, 0),
+        )
+        for (const log of saved.logs)
+          assert.equal(log.exerciseName, day.actions[log.actionIndex].exerciseName)
+        await repo.deleteSession(session.id)
+        assert.equal(await repo.getSession(session.id), null)
+        completed++
+      }
+    }
+    t.diagnostic("Completed and removed " + completed + " workouts in the temporary database")
+  },
+)
