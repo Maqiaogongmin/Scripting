@@ -7,14 +7,19 @@ import {
   Device,
   HStack,
   Image,
+  Label,
   Navigation,
   NavigationStack,
   Script,
+  Spacer,
+  Tab,
+  TabView,
   Text,
   VStack,
   ZStack,
   useEffect,
   useMemo,
+  useObservable,
   useState,
 } from "scripting"
 import { EXERCISE_SEED_ITEMS } from "./assets/exercise-seed"
@@ -29,16 +34,29 @@ import {
 } from "./data/models"
 import { computeProfileSummary, formatDuration } from "./data/stats"
 import { LocalTrainingRepository } from "./data/training-repo"
-import { resolveLocale, t, type LocaleSetting } from "./l10n/index"
-import { ExerciseLibraryPage } from "./pages/exercises"
+import { resolveLocale, t, uiText, type LocaleSetting } from "./l10n/index"
+import {
+  ExerciseLibraryPage,
+  ExerciseSheetModal,
+  type ExerciseSavedEvent,
+  type ExerciseSheetRequest,
+} from "./pages/exercises"
 import { HomePage } from "./pages/home"
 import { PlanPage } from "./pages/plan"
-import { ProfilePage, type ProfileDataActions } from "./pages/profile"
+import { ProfilePage, type ProfileDataActions, type ProfileSheetKind } from "./pages/profile"
+import {
+  ProfileAboutSheet,
+  ProfileRestoreSheet,
+  ProfileServerSettingsSheet,
+  type PickedBackupInfo,
+} from "./pages/profile-sheets"
 import { WorkoutModePage } from "./pages/workout"
 import {
+  clearServerToken,
   createBackupFsAdapter,
   createStorageAdapter,
   createVaultFsAdapter,
+  getICloudBackupStatus,
   getServerToken,
   getYoursDataDir,
   getYoursTempDir,
@@ -64,13 +82,8 @@ import {
   shouldAutoSync,
 } from "./transfer/server-sync-v2"
 import { exportVault, importVaultInbox } from "./transfer/vault-v1"
-import {
-  YoursFloatingTabBar,
-  YoursSideTabBar,
-  type AppTabKey,
-  type TabItemSpec,
-} from "./ui/glass"
-import { getPalette, LAYOUT } from "./ui/theme"
+import { YoursBrandMark, YoursTabIcon } from "./ui/glass"
+import { getPalette, LAYOUT, TYPOGRAPHY } from "./ui/theme"
 import { evaluateRestTimer, formatRestCountdown, OVERTIME_HAPTIC_GAP_MS } from "./workout/rest-timer"
 import { WorkoutSessionController } from "./workout/session-controller"
 
@@ -92,7 +105,7 @@ function YoursApp() {
 
   const [ready, setReady] = useState(false)
   const [initError, setInitError] = useState<string | null>(null)
-  const [tab, setTab] = useState<AppTabKey>("home")
+  const tab = useObservable("home")
   const [workoutPresented, setWorkoutPresented] = useState(false)
 
   const [themeMode, setThemeMode] = useState<ThemeModeSetting>(
@@ -114,6 +127,7 @@ function YoursApp() {
   const [selectedDateKey, setSelectedDateKey] = useState(() =>
     formatLocalDateKey(nowUnixSeconds())
   )
+  const [openPosterOnHome, setOpenPosterOnHome] = useState(false)
   const [routines, setRoutines] = useState<Awaited<ReturnType<LocalTrainingRepository["listRoutines"]>>>([])
   const [exercises, setExercises] = useState<CustomExercise[]>([])
   const [dailyRecords, setDailyRecords] = useState<Map<string, DailyTrainingRecord>>(
@@ -121,6 +135,13 @@ function YoursApp() {
   )
   const [summary, setSummary] = useState<ProfileSummary>(() => emptySummary())
   const [pendingSyncCount, setPendingSyncCount] = useState(0)
+  const [exerciseSheet, setExerciseSheet] = useState<ExerciseSheetRequest | null>(null)
+  const [lastSavedExercise, setLastSavedExercise] = useState<ExerciseSavedEvent | null>(null)
+  const [deletingExerciseId, setDeletingExerciseId] = useState<number | null>(null)
+  const [profileSheet, setProfileSheet] = useState<ProfileSheetKind | null>(null)
+  const [serverInitialToken, setServerInitialToken] = useState("")
+  const [serverStatusError, setServerStatusError] = useState<string | null>(null)
+  const [, setPrefsRevision] = useState(0)
   const [, setBubbleTick] = useState(0)
 
   const [repos, setRepos] = useState<{
@@ -129,16 +150,8 @@ function YoursApp() {
     controller: WorkoutSessionController
   } | null>(null)
 
-  const locale = resolveLocale(localeSetting)
-  const tabs: readonly TabItemSpec[] = useMemo(
-    () => [
-      { key: "home", label: t(locale, "tabHome"), icon: "house" },
-      { key: "plan", label: t(locale, "tabPlan"), icon: "list.bullet" },
-      { key: "exercises", label: t(locale, "tabExercises"), icon: "square.grid.2x2" },
-      { key: "profile", label: t(locale, "tabProfile"), icon: "person" },
-    ],
-    [locale]
-  )
+  const systemLang = (Device as unknown as { systemLanguage?: string }).systemLanguage
+  const locale = resolveLocale(localeSetting, systemLang)
   const isDarkSystem = Device.colorScheme === "dark"
   const palette = getPalette(themeMode, isDarkSystem)
   const isLandscapeTablet =
@@ -265,12 +278,16 @@ function YoursApp() {
         background={palette.bg}
       >
         <Text font="headline" foregroundStyle={palette.danger}>
-          启动失败
+          {uiText(locale, "启动失败", "Failed to launch", "起動に失敗しました")}
         </Text>
         <Text font="caption" foregroundStyle={palette.muted}>
           {initError}
         </Text>
-        <Button title="退出" action={() => Script.exit()} buttonStyle="bordered" />
+        <Button
+          title={uiText(locale, "退出", "Exit", "終了")}
+          action={() => Script.exit()}
+          buttonStyle="bordered"
+        />
       </VStack>
     )
   }
@@ -278,15 +295,16 @@ function YoursApp() {
   if (!ready || !repos) {
     return (
       <VStack
-        spacing={8}
+        spacing={12}
         frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
         background={palette.bg}
       >
-        <Text font="title2" fontWeight="bold" foregroundStyle={palette.fg}>
-          有思 Yours
+        <YoursBrandMark size={64} palette={palette} />
+        <Text font={TYPOGRAPHY.cardTitle} fontWeight="heavy" foregroundStyle={palette.fg}>
+          {t(locale, "appName")}
         </Text>
-        <Text font="caption" foregroundStyle={palette.muted}>
-          正在加载本地数据…
+        <Text font={TYPOGRAPHY.bodyMuted} foregroundStyle={palette.muted}>
+          {uiText(locale, "正在加载本地数据…", "Loading local data…", "ローカルデータを読み込み中…")}
         </Text>
       </VStack>
     )
@@ -298,7 +316,9 @@ function YoursApp() {
     ? (() => {
         const s = controller.getSummaryCounts()
         return {
-          dayName: controller.session?.dayNameSnapshot || "训练中",
+          dayName:
+            controller.session?.dayNameSnapshot ||
+            uiText(locale, "训练中", "In Progress", "トレーニング中"),
           doneSets: s.doneStandardSets + s.doneFreeRecords,
           totalSets: controller.flatSets.length,
         }
@@ -309,26 +329,50 @@ function YoursApp() {
     ? evaluateRestTimer(controller.restTimer, Date.now()).snapshot
     : null
 
+  const iCloudStatus = getICloudBackupStatus()
+
+  function fileNameOf(p: string): string {
+    const clean = p.replace(/\\/g, "/")
+    const idx = clean.lastIndexOf("/")
+    return idx >= 0 ? clean.slice(idx + 1) : clean
+  }
+
+  function fileModifiedMs(p: string): number | null {
+    try {
+      const stat = FileManager.statSync(p)
+      const mod = (stat as unknown as { modificationDate?: Date | number }).modificationDate
+      if (mod instanceof Date) return mod.getTime()
+      if (typeof mod === "number") return mod
+      return null
+    } catch {
+      return null
+    }
+  }
+
+  async function ensureVaultPath(): Promise<string | null> {
+    let bmId = store.get<string>(PREF_KEYS.vaultBookmarkId)
+    if (!bmId) {
+      const bm = await DocumentPicker.pickDirectoryBookmark()
+      if (!bm) return null
+      store.set(PREF_KEYS.vaultBookmarkId, bm.bookmarkName)
+      store.set(PREF_KEYS.vaultDisplayName, bm.bookmarkName || bm.path)
+      bmId = bm.bookmarkName
+      setPrefsRevision((n) => n + 1)
+    }
+    return FileManager.bookmarkedPath(bmId) ?? null
+  }
+
   const dataActions: ProfileDataActions = {
     lastBackupAt: store.get<string>(PREF_KEYS.lastBackupAt) ?? null,
+    lastICloudExportedAt: store.get<string>(PREF_KEYS.lastICloudExportedAt) ?? null,
+    lastVaultExportedAt: store.get<string>(PREF_KEYS.lastVaultExportedAt) ?? null,
+    iCloudStatus,
     pendingSyncCount,
-    vaultDisplayName: store.get<string>(PREF_KEYS.vaultDisplayName) ?? null,
     serverUrl: store.get<string>(PREF_KEYS.serverUrl) ?? "",
-    serverEnabled: Boolean(store.get<boolean>(PREF_KEYS.serverEnabled) ?? false),
-    serverLastSyncAt: store.get<string>(PREF_KEYS.serverLastSyncAt) ?? null,
-    async onCreateBackup() {
-      const zipPath = joinPath(dataDir, `yours-backup-${Date.now()}.zip`)
-      const res = await createBackupZip({
-        fs: backupFs,
-        dataDir,
-        tempDir,
-        outputZipPath: zipPath,
-        store,
-      })
-      return `备份已创建（${res.fileCount} 个文件）`
-    },
+    serverLatestBackupAt: store.get<string>(PREF_KEYS.serverLastBackupAt) ?? null,
+    serverStatusError,
     async onBackupAndShare() {
-      const zipPath = joinPath(tempDir, `yours-backup-${Date.now()}.zip`)
+      const zipPath = joinPath(dataDir, `yours-backup-${Date.now()}.zip`)
       await createBackupZip({
         fs: backupFs,
         dataDir,
@@ -336,60 +380,187 @@ function YoursApp() {
         outputZipPath: zipPath,
         store,
       })
+      store.set(PREF_KEYS.lastBackupAt, new Date().toISOString())
+      setPrefsRevision((n) => n + 1)
       await ShareSheet.present([zipPath])
-      return "已打开系统分享"
+      return {
+        message: t(locale, "profileBackupCreated", { name: fileNameOf(zipPath) }),
+        tone: "success",
+      }
     },
-    async onRestoreFromFile() {
+    async onExportBackupToICloud() {
+      const status = getICloudBackupStatus()
+      if (!status.available || !status.dirPath) {
+        return {
+          message:
+            status.state === "signedOut"
+              ? t(locale, "profileICloudSignedOut")
+              : t(locale, "profileICloudContainerUnavailable"),
+          tone: "muted",
+        }
+      }
+      await FileManager.createDirectory(status.dirPath, true)
+      const fileName = `yours-backup-${Date.now()}.zip`
+      const zipPath = joinPath(status.dirPath, fileName)
+      await createBackupZip({
+        fs: backupFs,
+        dataDir,
+        tempDir,
+        outputZipPath: zipPath,
+        store,
+      })
+      const nowIso = new Date().toISOString()
+      store.set(PREF_KEYS.lastBackupAt, nowIso)
+      store.set(PREF_KEYS.lastICloudExportedAt, nowIso)
+      setPrefsRevision((n) => n + 1)
+      return {
+        message: t(locale, "profileBackupExportedICloud", { name: fileName }),
+        tone: "success",
+      }
+    },
+    async onPickBackupFile(): Promise<PickedBackupInfo | null> {
       const picked = await DocumentPicker.pickFiles({
         types: ["public.zip-archive"],
       })
-      if (!picked || picked.length === 0) return "未选择备份文件"
-      const res = await stageRestoreBackup(backupFs, dataDir, tempDir, picked[0])
-      if (!res.staged) return `校验失败：${res.errors.join("；")}`
-      return "备份已验证并暂存，请关闭并重新打开脚本完成恢复。"
+      if (!picked || picked.length === 0) return null
+      const p = picked[0]
+      return {
+        path: p,
+        name: fileNameOf(p),
+        modifiedAtMs: fileModifiedMs(p),
+        fromICloud: false,
+      }
     },
-    async onPickVaultDir() {
-      const bm = await DocumentPicker.pickDirectoryBookmark()
-      if (!bm) return "未选择目录"
-      store.set(PREF_KEYS.vaultBookmarkId, bm.bookmarkName)
-      store.set(PREF_KEYS.vaultDisplayName, bm.bookmarkName || bm.path)
-      return `已授权 Vault 目录：${bm.bookmarkName || bm.path}`
+    async onPickICloudBackup(): Promise<PickedBackupInfo | null> {
+      const status = getICloudBackupStatus()
+      if (!status.available || !status.dirPath || !FileManager.existsSync(status.dirPath)) {
+        return null
+      }
+      const entries = await FileManager.readDirectory(status.dirPath)
+      const zips = entries
+        .filter((f) => f.toLowerCase().endsWith(".zip"))
+        .map((f) => {
+          const full = joinPath(status.dirPath!, f)
+          return { path: full, name: f, modifiedAtMs: fileModifiedMs(full), fromICloud: true }
+        })
+        .sort((a, b) => (b.modifiedAtMs ?? 0) - (a.modifiedAtMs ?? 0))
+      return zips[0] ?? null
+    },
+    async onRestoreBackupFile(picked) {
+      const safetyName = `yours-safety-${Date.now()}.zip`
+      const safetyZip = joinPath(dataDir, safetyName)
+      await createBackupZip({
+        fs: backupFs,
+        dataDir,
+        tempDir,
+        outputZipPath: safetyZip,
+        store,
+      })
+      const res = await stageRestoreBackup(backupFs, dataDir, tempDir, picked.path)
+      if (!res.staged) {
+        throw new Error(res.errors.join("; ") || t(locale, "errorInvalidBackup"))
+      }
+      return { safetyBackupName: safetyName }
     },
     async onExportVault() {
-      const bmId = store.get<string>(PREF_KEYS.vaultBookmarkId)
-      if (!bmId) return "请先选择 Vault 目录"
-      const vaultPath = FileManager.bookmarkedPath(bmId)
-      if (!vaultPath) return "Vault 目录当前不可用，请重试或重新授权"
+      const vaultPath = await ensureVaultPath()
+      if (!vaultPath) {
+        return {
+          message: t(locale, "profileVaultExportFailed", {
+            error: uiText(locale, "未选择目录", "No folder selected", "フォルダ未選択"),
+          }),
+          tone: "muted",
+        }
+      }
       const res = await exportVault(vaultFs, vaultPath, trainingRepo, exerciseRepo)
-      return `已导出 ${res.planCount} 计划、${res.workoutCount} 训练、${res.exerciseCount} 动作`
+      store.set(PREF_KEYS.lastVaultExportedAt, new Date().toISOString())
+      setPrefsRevision((n) => n + 1)
+      return {
+        message: t(locale, "profileVaultExportSummary", {
+          plans: res.planCount,
+          workouts: res.workoutCount,
+          exercises: res.exerciseCount,
+        }),
+        tone: "success",
+      }
     },
     async onImportVaultInbox() {
-      const bmId = store.get<string>(PREF_KEYS.vaultBookmarkId)
-      if (!bmId) return "请先选择 Vault 目录"
-      const vaultPath = FileManager.bookmarkedPath(bmId)
-      if (!vaultPath) return "Vault 目录当前不可用，请重试或重新授权"
+      const vaultPath = await ensureVaultPath()
+      if (!vaultPath) {
+        return {
+          message: t(locale, "profileVaultImportFailed", {
+            error: uiText(locale, "未选择目录", "No folder selected", "フォルダ未選択"),
+          }),
+          tone: "muted",
+        }
+      }
       const res = await importVaultInbox(vaultFs, vaultPath, trainingRepo, exerciseRepo)
       await refreshAll(trainingRepo, exerciseRepo)
       const failed = res.fileResults.filter((f) => f.status === "failed").length
-      return `已导入 ${res.importedExercises} 动作、${res.importedPlans} 计划${
-        failed > 0 ? `（${failed} 个失败）` : ""
-      }`
-    },
-    async onSaveServerConfig(url, token, enabled) {
-      store.set(PREF_KEYS.serverUrl, url.trim())
-      store.set(PREF_KEYS.serverEnabled, enabled)
-      if (token.trim()) {
-        await setServerToken(token)
+      if (res.importedPlans === 0 && res.importedExercises === 0 && failed === 0) {
+        return {
+          message: t(locale, "profileVaultImportNoFiles", { sources: "inbox/" }),
+          tone: "muted",
+        }
+      }
+      const skippedText = failed > 0 ? t(locale, "profileSkippedFiles", { count: failed }) : ""
+      return {
+        message: t(locale, "profileVaultImportSummary", {
+          plans: res.importedPlans,
+          exercises: res.importedExercises,
+          skipped: skippedText,
+        }),
+        tone: failed > 0 && res.importedPlans === 0 && res.importedExercises === 0 ? "danger" : "success",
       }
     },
-    async onTestServer() {
-      const url = String(store.get<string>(PREF_KEYS.serverUrl) ?? "").trim()
-      if (!url) return "请先填写服务器地址"
-      const token = await getServerToken()
-      const status = await createFetchSyncTransport().getStatus(url, token)
-      return `连接成功 · 协议 v${status.protocolVersion} · 远端游标 ${status.latestSeq}`
+    async onTestServerConnection(draft) {
+      try {
+        const status = await createFetchSyncTransport().getStatus(draft.baseUrl, draft.apiToken)
+        setServerStatusError(null)
+        return {
+          available: true,
+          eventCount: status.latestSeq,
+          protocolVersion: status.protocolVersion,
+          latestBackupAt: null,
+        }
+      } catch (err) {
+        return {
+          available: false,
+          eventCount: 0,
+          errorMessage: err instanceof Error ? err.message : String(err),
+        }
+      }
     },
-    async onRunServerSync() {
+    async onCopyServerDiagnostics(draft) {
+      const lines = [
+        "Yours server sync diagnostics",
+        `generatedAt: ${new Date().toISOString()}`,
+        `baseUrl: ${draft.baseUrl || "(empty)"}`,
+        `hasToken: ${Boolean(draft.apiToken.trim())}`,
+        `pendingSyncCount: ${pendingSyncCount}`,
+        `lastSyncAt: ${store.get<string>(PREF_KEYS.serverLastSyncAt) ?? "(none)"}`,
+      ]
+      await Pasteboard.setString(lines.join("\n"))
+    },
+    async onSaveServerSettings(draft, tested) {
+      const cleanUrl = draft.baseUrl.trim()
+      store.set(PREF_KEYS.serverUrl, cleanUrl)
+      store.set(PREF_KEYS.serverEnabled, cleanUrl.length > 0)
+      if (!cleanUrl) {
+        await clearServerToken()
+        store.remove(PREF_KEYS.serverLastBackupAt)
+        setServerStatusError(null)
+      } else {
+        if (draft.apiToken.trim()) {
+          await setServerToken(draft.apiToken)
+        }
+        if (tested?.available) {
+          setServerStatusError(null)
+        }
+      }
+      setPrefsRevision((n) => n + 1)
+    },
+    async onSyncServer() {
       const res = await runServerSync({
         store,
         trainingRepo,
@@ -398,12 +569,22 @@ function YoursApp() {
         getToken: getServerToken,
       })
       await refreshAll(trainingRepo, exerciseRepo)
-      return res.message
+      setPrefsRevision((n) => n + 1)
+      return {
+        message: res.message,
+        tone:
+          res.status === "synced"
+            ? "success"
+            : res.status === "skipped"
+              ? "muted"
+              : "danger",
+      }
     },
   }
 
+  const workoutVisible = workoutPresented && controller.isActive
   const content =
-    workoutPresented && controller.isActive ? (
+    workoutVisible ? (
       <WorkoutModePage
         controller={controller}
         exercises={exercises}
@@ -411,148 +592,251 @@ function YoursApp() {
         palette={palette}
         reduceMotion={reduceMotion}
         onMinimize={() => setWorkoutPresented(false)}
-        onFinished={async () => {
+        onFinished={async (options) => {
           controller.clear()
           setWorkoutPresented(false)
           await refreshAll(trainingRepo, exerciseRepo)
-          setTab("home")
+          if (options?.openPoster) {
+            setSelectedDateKey(formatLocalDateKey(nowUnixSeconds()))
+            setOpenPosterOnHome(true)
+          }
+          tab.setValue("home")
         }}
-      />
-    ) : tab === "home" ? (
-      <HomePage
-        dailyRecords={dailyRecords}
-        selectedDateKey={selectedDateKey}
-        onSelectDate={setSelectedDateKey}
-        activeSessionSummary={activeSummary}
-        showCalendar={showCalendar}
-        onToggleShowCalendar={(v) => {
-          setShowCalendar(v)
-          store.set(PREF_KEYS.homeShowCalendar, v)
-        }}
-        repo={trainingRepo}
-        exercises={exercises}
-        locale={locale}
-        palette={palette}
-        weatherPaused={reduceMotion}
-        onOpenActiveWorkout={() => setWorkoutPresented(true)}
-        onDataChanged={async () => { await refreshAll(trainingRepo, exerciseRepo) }}
-      />
-    ) : tab === "plan" ? (
-      <PlanPage
-        routines={routines}
-        repo={trainingRepo}
-        exercises={exercises}
-        locale={locale}
-        palette={palette}
-        onStartDay={async (routineId, dayId) => {
-          const session = await trainingRepo.startSessionFromDay(routineId, dayId)
-          controller.load(session, [], [])
-          setWorkoutPresented(true)
-        }}
-        onChanged={async () => { await refreshAll(trainingRepo, exerciseRepo) }}
-      />
-    ) : tab === "exercises" ? (
-      <ExerciseLibraryPage
-        exercises={exercises}
-        repo={exerciseRepo}
-        locale={locale}
-        palette={palette}
-        dataImagesDir={joinPath(dataDir, "images/exercises")}
-        onChanged={async () => { await refreshAll(trainingRepo, exerciseRepo) }}
       />
     ) : (
-      <ProfilePage
-        summary={summary}
-        volumeRange={volumeRange}
-        onChangeVolumeRange={(r) => {
-          setVolumeRange(r)
-          store.set(PREF_KEYS.volumeRange, r)
-        }}
-        themeMode={themeMode}
-        onChangeThemeMode={(m) => {
-          setThemeMode(m)
-          store.set(PREF_KEYS.themeMode, m)
-        }}
-        localeSetting={localeSetting}
-        onChangeLocale={(l) => {
-          setLocaleSetting(l)
-          store.set(PREF_KEYS.locale, l)
-        }}
-        reduceMotion={reduceMotion}
-        onChangeReduceMotion={(v) => {
-          setReduceMotion(v)
-          store.set(PREF_KEYS.reduceMotion, v)
-        }}
-        dataActions={dataActions}
-        palette={palette}
-      />
+      <TabView
+        selection={tab}
+        tabViewStyle={isLandscapeTablet ? "sidebarAdaptable" : "automatic"}
+        tabViewSidebarHeader={isLandscapeTablet ? <YoursBrandMark size={40} palette={palette} /> : undefined}
+        tint={palette.accent}
+      >
+        <Tab
+          value="home"
+          label={<Label title={t(locale, "tabHome")} icon={<YoursTabIcon tabKey="home" />} />}
+        >
+          <HomePage
+            dailyRecords={dailyRecords}
+            selectedDateKey={selectedDateKey}
+            onSelectDate={setSelectedDateKey}
+            openPosterRequested={openPosterOnHome}
+            onOpenPosterRequestHandled={() => setOpenPosterOnHome(false)}
+            activeSessionSummary={activeSummary}
+            showCalendar={showCalendar}
+            onToggleShowCalendar={(v) => {
+              setShowCalendar(v)
+              store.set(PREF_KEYS.homeShowCalendar, v)
+            }}
+            repo={trainingRepo}
+            exercises={exercises}
+            locale={locale}
+            palette={palette}
+            weatherPaused={reduceMotion || tab.value !== "home" || Boolean(exerciseSheet || profileSheet)}
+            onOpenActiveWorkout={() => setWorkoutPresented(true)}
+            onDataChanged={async () => { await refreshAll(trainingRepo, exerciseRepo) }}
+          />
+        </Tab>
+        <Tab
+          value="plan"
+          label={<Label title={t(locale, "tabPlan")} icon={<YoursTabIcon tabKey="plan" />} />}
+        >
+          <PlanPage
+            routines={routines}
+            repo={trainingRepo}
+            exercises={exercises}
+            locale={locale}
+            palette={palette}
+            onStartDay={async (routineId, dayId) => {
+              const session = await trainingRepo.startSessionFromDay(routineId, dayId)
+              controller.load(session, [], [])
+              setWorkoutPresented(true)
+            }}
+            onChanged={async () => { await refreshAll(trainingRepo, exerciseRepo) }}
+          />
+        </Tab>
+        <Tab
+          value="exercises"
+          label={<Label title={t(locale, "tabExercises")} icon={<YoursTabIcon tabKey="exercises" />} />}
+        >
+          <ExerciseLibraryPage
+            exercises={exercises}
+            repo={exerciseRepo}
+            locale={locale}
+            palette={palette}
+            dataImagesDir={joinPath(dataDir, "images/exercises")}
+            lastSavedEvent={lastSavedExercise}
+            deletingExerciseId={deletingExerciseId}
+            onOpenSheet={setExerciseSheet}
+            onChanged={async () => { await refreshAll(trainingRepo, exerciseRepo) }}
+          />
+        </Tab>
+        <Tab
+          value="profile"
+          label={<Label title={t(locale, "tabProfile")} icon={<YoursTabIcon tabKey="profile" />} />}
+        >
+          <ProfilePage
+            summary={summary}
+            volumeRange={volumeRange}
+            onChangeVolumeRange={(r) => {
+              setVolumeRange(r)
+              store.set(PREF_KEYS.volumeRange, r)
+            }}
+            themeMode={themeMode}
+            onChangeThemeMode={(m) => {
+              setThemeMode(m)
+              store.set(PREF_KEYS.themeMode, m)
+            }}
+            localeSetting={localeSetting}
+            locale={locale}
+            onChangeLocale={(l) => {
+              setLocaleSetting(l)
+              store.set(PREF_KEYS.locale, l)
+            }}
+            reduceMotion={reduceMotion}
+            onChangeReduceMotion={(v) => {
+              setReduceMotion(v)
+              store.set(PREF_KEYS.reduceMotion, v)
+            }}
+            dataActions={dataActions}
+            palette={palette}
+            onOpenSheet={(sheet) => {
+              if (sheet === "serverSettings") {
+                void getServerToken().then((tok) => {
+                  setServerInitialToken(tok)
+                  setProfileSheet("serverSettings")
+                })
+                return
+              }
+              setProfileSheet(sheet)
+            }}
+          />
+        </Tab>
+      </TabView>
     )
+
+  const isRestingBubble = Boolean(restEval?.active && !controller.finished)
+  const isOvertimeBubble = Boolean(isRestingBubble && restEval?.isOvertime)
+  const bubbleColor = isOvertimeBubble ? palette.success : palette.accent
+  const bubbleLabel = isOvertimeBubble
+    ? t(locale, "workoutRestBubbleOver")
+    : isRestingBubble && restEval
+      ? t(locale, "workoutRestBubble", { time: formatRestCountdown(restEval.remainingSeconds) })
+      : formatDuration(controller.getSummaryCounts().totalElapsedSeconds)
 
   return (
     <NavigationStack>
       <ZStack
-        alignment="bottomTrailing"
+        alignment="bottom"
         frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
         background={palette.bg}
         preferredColorScheme={themeMode === "system" ? undefined : themeMode}
       >
-        {isLandscapeTablet && !workoutPresented ? (
-          <HStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
-            <YoursSideTabBar
-              items={tabs}
-              selected={tab}
-              onSelect={setTab}
-              palette={palette}
-            />
-            {content}
-          </HStack>
-        ) : (
-          <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
-            <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
-              {content}
-            </VStack>
-            {!workoutPresented ? (
-              <VStack padding={{ horizontal: 18, top: 4, bottom: 12 }}>
-                <YoursFloatingTabBar
-                  items={tabs}
-                  selected={tab}
-                  onSelect={setTab}
-                  palette={palette}
-                />
-              </VStack>
-            ) : null}
-          </VStack>
-        )}
+        {content}
 
-        {/* Minimized in-progress workout floating bubble (no full-screen wrapper) */}
-        {!workoutPresented && controller.isActive ? (
-          <Button action={() => setWorkoutPresented(true)} buttonStyle="plain">
-            <HStack
-              spacing={6}
-              padding={{ horizontal: 14, vertical: 10 }}
-              background={
-                restEval?.isOvertime ? palette.success : palette.accent
+        {/* Minimized in-progress workout floating bubble positioned clear of tab bar */}
+        {!workoutVisible && controller.isActive ? (
+          <HStack
+            frame={{ maxWidth: "infinity" }}
+            padding={{
+              trailing: 18,
+              bottom: isLandscapeTablet
+                ? 18
+                : 88,
+            }}
+          >
+            <Spacer />
+            <Button action={() => setWorkoutPresented(true)} buttonStyle="plain">
+              <HStack
+                spacing={7}
+                padding={{ horizontal: 14, vertical: 10 }}
+                glassEffect={{
+                  glass: UIGlass.regular().tint(bubbleColor).interactive(true),
+                  shape: { type: "capsule", style: "continuous" },
+                }}
+                shadow={{ color: "rgba(0, 0, 0, 0.25)", radius: 10, y: 4 }}
+              >
+                <Image
+                  systemName={isOvertimeBubble ? "bolt.fill" : "timer"}
+                  font={16}
+                  foregroundStyle="#FFFFFF"
+                />
+                <Text
+                  font={TYPOGRAPHY.body}
+                  fontWeight="black"
+                  foregroundStyle="#FFFFFF"
+                  monospacedDigit={true}
+                >
+                  {bubbleLabel}
+                </Text>
+              </HStack>
+            </Button>
+          </HStack>
+        ) : null}
+
+        {/* Root-level floating exercise detail/editor sheet */}
+        {exerciseSheet ? (
+          <ExerciseSheetModal
+            exercise={exerciseSheet.exercise}
+            initialName={exerciseSheet.initialName}
+            repo={exerciseRepo}
+            dataImagesDir={joinPath(dataDir, "images/exercises")}
+            locale={locale}
+            palette={palette}
+            isLandscapeTablet={isLandscapeTablet}
+            onDismiss={() => setExerciseSheet(null)}
+            onSaved={async (saved) => {
+              setExerciseSheet(null)
+              await refreshAll(trainingRepo, exerciseRepo)
+              setLastSavedExercise({
+                id: saved.id,
+                bodyPart: saved.bodyPart.trim(),
+                token: Date.now(),
+              })
+            }}
+            onDelete={async (ex) => {
+              setExerciseSheet(null)
+              if (!reduceMotion) {
+                setDeletingExerciseId(ex.id)
+                await new Promise<void>((r) => setTimeout(() => r(), 320))
               }
-              clipShape={{ type: "capsule", style: "continuous" }}
-              shadow={{ color: "#00000044", radius: 10, y: 4 }}
-            >
-              <Image
-                systemName={
-                  restEval?.isOvertime
-                    ? "bolt.fill"
-                    : restEval?.active
-                      ? "timer"
-                      : "figure.strengthtraining.traditional"
-                }
-                foregroundStyle="#FFFFFF"
-              />
-              <Text font="subheadline" fontWeight="bold" foregroundStyle="#FFFFFF" monospacedDigit={true}>
-                {restEval?.active
-                  ? formatRestCountdown(restEval.remainingSeconds)
-                  : formatDuration(controller.getSummaryCounts().totalElapsedSeconds)}
-              </Text>
-            </HStack>
-          </Button>
+              await exerciseRepo.deleteExercise(ex.id)
+              setDeletingExerciseId(null)
+              await refreshAll(trainingRepo, exerciseRepo)
+            }}
+          />
+        ) : null}
+
+        {/* Root-level Profile floating sheets (cover sidebar / floating tab bar) */}
+        {profileSheet === "about" ? (
+          <ProfileAboutSheet
+            locale={locale}
+            palette={palette}
+            isLandscapeTablet={isLandscapeTablet}
+            onDismiss={() => setProfileSheet(null)}
+          />
+        ) : profileSheet === "restore" ? (
+          <ProfileRestoreSheet
+            iCloudStatus={iCloudStatus}
+            latestICloudExportedAt={dataActions.lastICloudExportedAt}
+            locale={locale}
+            palette={palette}
+            isLandscapeTablet={isLandscapeTablet}
+            onPickFile={dataActions.onPickBackupFile}
+            onPickICloud={dataActions.onPickICloudBackup}
+            onRestoreFile={dataActions.onRestoreBackupFile}
+            onDismiss={() => setProfileSheet(null)}
+          />
+        ) : profileSheet === "serverSettings" ? (
+          <ProfileServerSettingsSheet
+            initialUrl={dataActions.serverUrl}
+            initialToken={serverInitialToken}
+            locale={locale}
+            palette={palette}
+            isLandscapeTablet={isLandscapeTablet}
+            onTestConnection={dataActions.onTestServerConnection}
+            onCopyDiagnostics={dataActions.onCopyServerDiagnostics}
+            onSave={dataActions.onSaveServerSettings}
+            onDismiss={() => setProfileSheet(null)}
+          />
         ) : null}
       </ZStack>
     </NavigationStack>

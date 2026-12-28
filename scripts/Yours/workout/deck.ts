@@ -137,3 +137,58 @@ export function resolveDeckDropIndex(
 
   return Math.max(0, Math.min(maxIndex, target))
 }
+
+export interface DeckCardPose {
+  offsetX: number
+  offsetY: number
+  scale: number
+  rotateZDeg: number
+  rotateYDeg: number
+  opacity: number
+  dim: number
+}
+
+/**
+ * Exact 3D stacked card pose math ported from Flutter yours_workout_deck.dart:124-136
+ * and yours_prototype.html:2070.
+ * `d = cardIndex - continuousDeckPos`:
+ * - d = 0: active front card
+ * - d < 0: card flying off to the left with slight tilt & Y-rotation
+ * - d > 0: upcoming rear cards folded neatly behind & peeking ~15pt/30pt/45pt above
+ */
+export function computeCardPose(
+  d: number,
+  stageWidth = 360,
+  cardHeight = 410
+): DeckCardPose {
+  if (Math.abs(d) < 0.0005) {
+    return { offsetX: 0, offsetY: 0, scale: 1, rotateZDeg: 0, rotateYDeg: 0, opacity: 1, dim: 0 }
+  }
+  if (d < 0) {
+    const t = -d
+    return {
+      offsetX: -t * stageWidth * 1.15,
+      offsetY: t * 28,
+      scale: 1,
+      rotateZDeg: -t * 15,
+      rotateYDeg: Math.min(24, t * 24),
+      opacity: t > 1.0 ? Math.max(0, Math.min(1, 1 - (t - 1.0) * 1.2)) : 1,
+      dim: 0,
+    }
+  }
+  const sRaw = Math.max(0.76, 1 - d * 0.06)
+  const pz = 1200 / (1200 + d * 30)
+  const scale = sRaw * pz
+  const offsetY = -(d * 15) - ((1 - scale) * cardHeight) / 2
+  const opacity = d > 2.8 ? Math.max(0, Math.min(1, 3.8 - d)) : 1
+  const dim = Math.min(d * 0.14, 0.42)
+  return {
+    offsetX: 0,
+    offsetY,
+    scale,
+    rotateZDeg: 0,
+    rotateYDeg: 0,
+    opacity,
+    dim,
+  }
+}

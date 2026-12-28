@@ -54,6 +54,39 @@ export async function setServerToken(token: string): Promise<void> {
   await Keychain.set(PREF_KEYS.keychainToken, trimmed)
 }
 
+export async function clearServerToken(): Promise<void> {
+  try {
+    Keychain.remove(PREF_KEYS.keychainToken)
+  } catch {
+    // ignore if key does not exist
+  }
+}
+
+export interface ICloudBackupStatus {
+  available: boolean
+  state: "available" | "signedOut" | "unavailable"
+  dirPath: string | null
+}
+
+export function getICloudBackupStatus(): ICloudBackupStatus {
+  try {
+    if (!FileManager.isiCloudEnabled) {
+      return { available: false, state: "signedOut", dirPath: null }
+    }
+    const base = FileManager.iCloudDocumentsDirectory
+    if (!base) {
+      return { available: false, state: "unavailable", dirPath: null }
+    }
+    return {
+      available: true,
+      state: "available",
+      dirPath: joinPath(base, "Yours/backups"),
+    }
+  } catch {
+    return { available: false, state: "unavailable", dirPath: null }
+  }
+}
+
 function bytesToData(bytes: Uint8Array): Data {
   const data = Data.fromArrayBuffer(
     bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer

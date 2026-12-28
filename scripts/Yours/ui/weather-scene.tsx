@@ -1,219 +1,502 @@
-// All 5 Yours mood weather scenes rendered on Scripting's TimelineCanvas
-// (and static Canvas for share poster export).
-// Particles are stored in useMemo so frames never trigger React re-renders.
+// Scripting TimelineCanvas / static Canvas renderer for the 5 Yours mood weather scenes.
+// Delegates all physics and palette math to ./weather-engine so frames never trigger React re-renders.
 
 import { Canvas, TimelineCanvas, useMemo, type CanvasProps } from "scripting"
 import type { WorkoutMood } from "../data/models"
 import { moodPNG } from "../assets/mood"
-import { MOOD_VISUALS } from "./theme"
+import {
+  createWeatherSim,
+  getWeatherPalette,
+  KIND_CLUMP,
+  KIND_DRIP,
+  KIND_MAIN,
+  KIND_SPLASH,
+  ledgeFlatSpan,
+  skyColorForMood,
+  skyFloorForMood,
+  STATE_FALL,
+  STATE_IDLE,
+  STATE_REST,
+  stepWeatherSim,
+  WEATHER_BIN_COUNT,
+  weatherBinX,
+  type WeatherLedge,
+  type WeatherSimState,
+} from "./weather-engine"
 
-interface Particle {
-  x: number
-  y: number
-  vx: number
-  vy: number
-  size: number
-  alpha: number
-  phase: number
-  rot: number
-  vrot: number
-  layer: number
+const FOG_LAYERS = [
+  { yFrac: 0.16, velocity: 16, alpha: 0.62, scaleY: 1.05, phase: 0.0 },
+  { yFrac: 0.44, velocity: 28, alpha: 0.85, scaleY: 1.0, phase: 0.37 },
+  { yFrac: 0.72, velocity: 42, alpha: 1.0, scaleY: 1.25, phase: 0.71 },
+] as const
+
+// Exact 5 mood sprite specs from Flutter yours_home_hero.dart:203-209
+const HOME_EMO_SPECS = [
+  { x0: 14, y0: 34, size: 118, ax: 10, ay: 8, period: 9 },
+  { x0: 238, y0: 6, size: 92, ax: 8, ay: 10, period: 11 },
+  { x0: 132, y0: 150, size: 150, ax: 14, ay: 9, period: 13 },
+  { x0: -16, y0: 174, size: 100, ax: 9, ay: 10, period: 10 },
+  { x0: 258, y0: 162, size: 112, ax: 10, ay: 8, period: 12 },
+] as const
+
+// Exact 5 mood sprite specs from Flutter yours_workout_share_poster_backdrop.dart:14-20
+const POSTER_EMO_SPECS = [
+  { x0: 14, y0: 34, size: 118, ax: 10, ay: 8, period: 9 },
+  { x0: 238, y0: 6, size: 92, ax: 8, ay: 10, period: 11 },
+  { x0: 132, y0: 150, size: 150, ax: 14, ay: 9, period: 13 },
+  { x0: -26, y0: 214, size: 108, ax: 9, ay: 12, period: 10 },
+  { x0: 262, y0: 196, size: 128, ax: 12, ay: 8, period: 12 },
+] as const
+
+function drawHeroMoodEmojis(
+  ctx: Parameters<CanvasProps["draw"]>[0],
+  w: number,
+  t: number,
+  moodImg: UIImage,
+  poster: boolean,
+) {
+  if (poster) {
+    const sc = 340 / 390
+    for (let k = 0; k < POSTER_EMO_SPECS.length; k++) {
+      const s = POSTER_EMO_SPECS[k]
+      const phase = k * 1.7
+      const omega = (2 * Math.PI) / s.period
+      const drawSize = s.size * sc
+      const cx = (s.x0 + s.ax * Math.sin(t * omega + phase)) * sc + drawSize / 2
+      const cy = (s.y0 + s.ay * Math.cos(0.8 * t * omega + phase)) * sc * 1.24 + 14 + drawSize / 2
+      const angle = ((6 * Math.PI) / 180) * Math.sin(0.6 * t * omega + phase)
+      ctx.save()
+      ctx.translate(cx, cy)
+      ctx.rotate(angle)
+      ctx.drawImage({ image: moodImg }, -drawSize / 2, -drawSize / 2, drawSize, drawSize)
+      ctx.restore()
+    }
+    return
+  }
+
+  const sx = w / 390.0
+  for (let k = 0; k < HOME_EMO_SPECS.length; k++) {
+    const s = HOME_EMO_SPECS[k]
+    const phase = k * 1.7
+    const omega = (2 * Math.PI) / s.period
+    const cx = s.x0 * sx + s.ax * Math.sin(t * omega + phase) + s.size / 2
+    const cy = s.y0 + s.ay * Math.cos(0.8 * t * omega + phase) + s.size / 2
+    const angle = ((6 * Math.PI) / 180) * Math.sin(0.6 * t * omega + phase)
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.rotate(angle)
+    ctx.drawImage({ image: moodImg }, -s.size / 2, -s.size / 2, s.size, s.size)
+    ctx.restore()
+  }
 }
 
-function createParticles(mood: WorkoutMood, count: number): Particle[] {
-  const arr: Particle[] = []
-  let seed = mood.charCodeAt(0) * 131 + mood.charCodeAt(1) * 31
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647
-    return (seed - 1) / 2147483646
-  }
-  for (let i = 0; i < count; i++) {
-    const layer = i % 3
-    arr.push({
-      x: rand(),
-      y: rand(),
-      vx:
-        mood === "good"
-          ? 0.04 + rand() * 0.06
-          : mood === "meh"
-            ? 0.015 + rand() * 0.02
-            : mood === "sore"
-              ? (rand() - 0.5) * 0.03
-              : (rand() - 0.5) * 0.015,
-      vy:
-        mood === "tired"
-          ? 0.65 + layer * 0.25 + rand() * 0.2
-          : mood === "sore"
-            ? 0.08 + layer * 0.04 + rand() * 0.04
-            : mood === "good"
-              ? 0.1 + rand() * 0.08
-              : mood === "great"
-                ? -0.025 - rand() * 0.025
-                : (rand() - 0.5) * 0.008,
-      size:
-        mood === "meh"
-          ? 90 + rand() * 110
-          : mood === "good"
-            ? 5 + rand() * 6
-            : mood === "sore"
-              ? 2 + layer * 1.4 + rand() * 2.2
-              : mood === "great"
-                ? 1.5 + rand() * 3.5
-                : 1.2 + layer * 0.4,
-      alpha:
-        mood === "meh"
-          ? 0.08 + rand() * 0.08
-          : mood === "great"
-            ? 0.22 + rand() * 0.48
-            : 0.3 + rand() * 0.55,
-      phase: rand() * Math.PI * 2,
-      rot: rand() * Math.PI * 2,
-      vrot: (rand() - 0.5) * 1.8,
-      layer,
-    })
-  }
-  return arr
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace("#", "")
+  const r = parseInt(clean.slice(0, 2), 16)
+  const g = parseInt(clean.slice(2, 4), 16)
+  const b = parseInt(clean.slice(4, 6), 16)
+  return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`
 }
 
-function drawWeatherFrame(
+function drawWeatherScene(
   ctx: Parameters<CanvasProps["draw"]>[0],
   size: { width: number; height: number },
-  time: number,
-  mood: WorkoutMood,
-  particles: Particle[],
+  sim: WeatherSimState,
   light: boolean,
-  image: UIImage | null,
+  ledge: WeatherLedge | null,
+  moodImg: UIImage | null,
+  showMoodEmojis: boolean,
   poster: boolean,
 ) {
   const { width: w, height: h } = size
   if (w <= 0 || h <= 0) return
 
-  for (const p of particles) {
-    const px =
-      (((p.x +
-        p.vx * time +
-        Math.sin(time * 0.9 + p.phase) * (mood === "sore" ? 0.025 : mood === "good" ? 0.04 : 0.008)) %
-        1) +
-        1) %
-      1
-    const py = (((p.y + p.vy * time) % 1) + 1) % 1
-    const x = px * w
-    const y = py * h
+  const palette = getWeatherPalette(light)
+  const sky = skyColorForMood(palette, sim.mood)
+  const floor = skyFloorForMood(palette, sim.mood)
 
-    if (mood === "great") {
-      const pulse = 0.65 + 0.35 * Math.sin(time * 1.8 + p.phase)
-      ctx.globalAlpha = p.alpha * pulse
-      ctx.fillStyle = "#FFD78A"
-      ctx.beginPath()
-      ctx.arc(x, y, p.size, 0, Math.PI * 2)
-      ctx.fill()
-    } else if (mood === "good") {
-      ctx.save()
-      ctx.globalAlpha = p.alpha
-      ctx.translate(x, y)
-      ctx.rotate(p.rot + p.vrot * time)
-      ctx.fillStyle = p.layer === 0 ? "#E8793A" : p.layer === 1 ? "#D95F38" : "#F0A060"
-      ctx.beginPath()
-      ctx.ellipse(0, 0, p.size, p.size * 0.48, 0, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.restore()
-    } else if (mood === "meh") {
-      ctx.globalAlpha = p.alpha
-      ctx.fillStyle = light ? "#848E9C" : "#CBD5E1"
-      ctx.beginPath()
-      ctx.ellipse(x, y, p.size, p.size * 0.36, 0, 0, Math.PI * 2)
-      ctx.fill()
-    } else if (mood === "tired") {
-      ctx.globalAlpha = p.alpha
-      ctx.strokeStyle = light ? "#4E5C74" : "#A9C6F0"
-      ctx.lineWidth = p.size
-      ctx.beginPath()
-      ctx.moveTo(x, y)
-      ctx.lineTo(x - 3, y + 14 + p.layer * 7)
-      ctx.stroke()
-    } else if (mood === "sore") {
-      ctx.globalAlpha = p.alpha
-      ctx.fillStyle = "#EEF6FC"
-      ctx.beginPath()
-      ctx.arc(x, y, p.size, 0, Math.PI * 2)
-      ctx.fill()
-    }
+  // 0. Solid base page fill so translucent sky gradient fades into pure white (light) or #17171F (dark),
+  // never into a dark/black uncomposited canvas buffer!
+  ctx.fillStyle = light ? "#FFFFFF" : "#17171F"
+  ctx.fillRect(0, 0, w, h)
+
+  // 1. 3-stop sky gradient matching WeatherPainter._paintSky
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, h)
+  skyGrad.addColorStop(0, hexToRgba(sky, 1))
+  skyGrad.addColorStop(0.5, hexToRgba(sky, 0.62))
+  skyGrad.addColorStop(1, hexToRgba(sky, floor))
+  ctx.fillStyle = skyGrad
+  ctx.fillRect(0, 0, w, h)
+
+  // 2. Render 5 Lissajous-floating mood emojis behind the glass day card at 60fps
+  if (showMoodEmojis && moodImg) {
+    ctx.globalAlpha = 1
+    drawHeroMoodEmojis(ctx, w, sim.age, moodImg, poster)
   }
 
-  ctx.globalAlpha = 1
-  if (!image) return
-  const scale = poster ? w / 390 : 1
-  const specs = poster ? posterSprites : homeSprites
-  specs.forEach(([x, y, size, ax, ay, period], i) => {
-    const phase = i * 1.7
-    const angle = (time * Math.PI * 2) / period
-    const side = size * scale
-    ctx.save()
-    ctx.translate(
-      (x * w) / 390 + ax * Math.sin(angle + phase) + side / 2,
-      y * scale + ay * Math.cos(angle * 0.8 + phase) + side / 2,
-    )
-    ctx.rotate((Math.PI / 30) * Math.sin(angle * 0.6 + phase))
-    ctx.drawImage({ image }, -side / 2, -side / 2, side, side)
-    ctx.restore()
-  })
+  // 3. Scene-specific particles & ledge interaction
+  if (sim.mood === "great") {
+    const pulse = 1 + 0.04 * Math.sin(sim.age * 0.7)
+    const gx = w * 0.84
+    const gy = 70
+    const gr = 340 * pulse
+    const rg = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr)
+    rg.addColorStop(0, hexToRgba(palette.glow, palette.glowAlpha * 1.15))
+    rg.addColorStop(1, hexToRgba(palette.glow, 0))
+    ctx.fillStyle = rg
+    ctx.fillRect(0, 0, w, h)
+
+    // Secondary soft warm ambient lift so the lower half stays bright and airy
+    const lgx = w * 0.34
+    const lgy = h * 0.46
+    const lgr = Math.max(360, w * 0.6)
+    const lrg = ctx.createRadialGradient(lgx, lgy, 0, lgx, lgy, lgr)
+    lrg.addColorStop(0, hexToRgba(palette.glow, palette.glowAlpha * 0.65))
+    lrg.addColorStop(0.65, hexToRgba(palette.mote, palette.glowAlpha * 0.25))
+    lrg.addColorStop(1, hexToRgba(palette.glow, 0))
+    ctx.fillStyle = lrg
+    ctx.fillRect(0, 0, w, h)
+
+    for (let i = 0; i < sim.pool.length; i++) {
+      const p = sim.pool[i]
+      if (p.state === STATE_IDLE) continue
+      const fade = Math.min(1, Math.min(p.age / 1.2, (p.life - p.age) / 1.2))
+      const tw = 0.55 + 0.45 * Math.sin(p.age * p.twinkle + p.phase)
+      const op = Math.max(0, fade) * (p.state === STATE_REST ? 1 : tw)
+      if (op <= 0.01) continue
+
+      ctx.globalAlpha = op * 0.24
+      ctx.fillStyle = palette.mote
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, p.r * 3.1, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.globalAlpha = op * 0.92
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2)
+      ctx.fill()
+
+      if (p.state === STATE_REST) {
+        const arm = (0.5 + 0.5 * Math.sin(p.age * 5)) * p.r * 4
+        ctx.globalAlpha = 0.7
+        ctx.strokeStyle = palette.mote
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(p.x - arm, p.y)
+        ctx.lineTo(p.x + arm, p.y)
+        ctx.moveTo(p.x, p.y - arm)
+        ctx.lineTo(p.x, p.y + arm)
+        ctx.stroke()
+      }
+    }
+    ctx.globalAlpha = 1
+    return
+  }
+
+  if (sim.mood === "good") {
+    for (let i = 0; i < sim.pool.length; i++) {
+      const p = sim.pool[i]
+      if (p.state === STATE_IDLE) continue
+      const r = p.r
+      ctx.save()
+      ctx.translate(p.x, p.y)
+      ctx.rotate(p.rot)
+      ctx.scale(1, Math.max(0.16, Math.abs(Math.cos(p.flip))))
+      ctx.fillStyle = palette.leafColors[p.colorIndex % 4]
+      ctx.globalAlpha = 0.92
+      ctx.beginPath()
+      ctx.moveTo(-r, 0)
+      ctx.quadraticCurveTo(0, -r * 0.64, r, 0)
+      ctx.quadraticCurveTo(0, r * 0.64, -r, 0)
+      ctx.closePath()
+      ctx.fill()
+
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.18)"
+      ctx.lineWidth = 0.8
+      ctx.beginPath()
+      ctx.moveTo(-r * 0.92, 0)
+      ctx.lineTo(r * 0.8, 0)
+      ctx.stroke()
+      ctx.restore()
+    }
+    ctx.globalAlpha = 1
+    return
+  }
+
+  if (sim.mood === "meh") {
+    const fadeIn = Math.min(1, sim.age / 1.8)
+    for (let li = 0; li < FOG_LAYERS.length; li++) {
+      const l = FOG_LAYERS[li]
+      const bandH = 190 * l.scaleY
+      const cy = h * l.yFrac + 10 * Math.sin(sim.age * 0.35 + l.phase * 6)
+      const layerA = Math.min(0.72, l.alpha * palette.fogAlpha * fadeIn * 0.52)
+      const spanW = w + 360
+      for (let k = 0; k < 5; k++) {
+        const rawX = sim.age * l.velocity + l.phase * spanW + (k / 5) * spanW
+        const cx = ((rawX % spanW) + spanW) % spanW - 180
+        const rx = 165 + (k % 2) * 75
+        const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rx)
+        rg.addColorStop(0, hexToRgba(palette.fog, layerA))
+        rg.addColorStop(0.48, hexToRgba(palette.fog, layerA * 0.55))
+        rg.addColorStop(1, hexToRgba(palette.fog, 0))
+        ctx.save()
+        ctx.translate(cx, cy)
+        ctx.scale(1, (bandH * 0.42) / rx)
+        ctx.translate(-cx, -cy)
+        ctx.fillStyle = rg
+        ctx.beginPath()
+        ctx.arc(cx, cy, rx, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+      }
+    }
+    if (ledge && ledge.right - ledge.left > 20) {
+      const cx = (ledge.left + ledge.right) * 0.5
+      const rx = (ledge.right - ledge.left) * 0.5
+      const ry = 20
+      const edgeA = palette.fogEdgeAlpha * fadeIn * 0.65
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(ledge.left - 20, ledge.top - 60, ledge.right - ledge.left + 40, 62)
+      ctx.clip()
+      ctx.translate(cx, ledge.top)
+      ctx.scale(1, ry / rx)
+      const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, rx)
+      rg.addColorStop(0, hexToRgba(palette.fog, edgeA))
+      rg.addColorStop(0.6, hexToRgba(palette.fog, edgeA * 0.45))
+      rg.addColorStop(1, hexToRgba(palette.fog, 0))
+      ctx.fillStyle = rg
+      ctx.beginPath()
+      ctx.arc(0, 0, rx, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+    }
+    return
+  }
+
+  if (sim.mood === "tired") {
+    ctx.strokeStyle = palette.rain
+    ctx.lineWidth = 1.1
+    ctx.lineCap = "round"
+    for (let i = 0; i < sim.pool.length; i++) {
+      const p = sim.pool[i]
+      if (p.state === STATE_IDLE) continue
+      if (p.kind === KIND_MAIN) {
+        ctx.globalAlpha = palette.rainAlpha * p.opacity
+        ctx.beginPath()
+        ctx.moveTo(p.x, p.y)
+        ctx.lineTo(p.x - p.vx * 0.022, p.y - p.vy * 0.022)
+        ctx.stroke()
+      } else if (p.kind === KIND_SPLASH) {
+        ctx.globalAlpha = palette.rainAlpha * 1.4 * Math.max(0, 1 - p.age / 0.35)
+        ctx.fillStyle = palette.rain
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, 1.3, 0, Math.PI * 2)
+        ctx.fill()
+      } else if (p.kind === KIND_DRIP) {
+        const s = p.state === STATE_FALL ? 1.5 : 1.15
+        ctx.globalAlpha = 1
+        ctx.fillStyle = palette.dropFill
+        ctx.beginPath()
+        ctx.ellipse(p.x, p.y, p.r, p.r * s, 0, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+    if (ledge && ledgeFlatSpan(ledge).valid) {
+      const { x0, x1 } = ledgeFlatSpan(ledge)
+      let hasPool = false
+      for (let i = 0; i < WEATHER_BIN_COUNT; i++) {
+        if (sim.bins[i] > 0.15) {
+          hasPool = true
+          break
+        }
+      }
+      if (hasPool) {
+        const surfaceY = (i: number) => {
+          const base = sim.bins[i]
+          if (base <= 0.08) return ledge.top
+          const ripple = 0.35 * Math.sin(i * 0.7 + sim.age * 3.0) * Math.min(1, base / 1.5)
+          return ledge.top - Math.max(0.15, base + ripple)
+        }
+        // Smooth quadratic Bezier closed pool path across 44 bins (yours_home_weather_flutter_plan.md §4.2)
+        ctx.globalAlpha = 1
+        ctx.fillStyle = palette.pool
+        ctx.beginPath()
+        ctx.moveTo(x0 - 3, ledge.top)
+        let prevX = weatherBinX(ledge, 0)
+        let prevY = surfaceY(0)
+        ctx.lineTo(prevX, prevY)
+        for (let i = 1; i < WEATHER_BIN_COUNT; i++) {
+          const curX = weatherBinX(ledge, i)
+          const curY = surfaceY(i)
+          ctx.quadraticCurveTo(prevX, prevY, (prevX + curX) * 0.5, (prevY + curY) * 0.5)
+          prevX = curX
+          prevY = curY
+        }
+        ctx.lineTo(prevX, prevY)
+        ctx.lineTo(x1 + 3, ledge.top)
+        ctx.closePath()
+        ctx.fill()
+
+        // Stroke only the water surface curve (never the vertical side edges)
+        ctx.strokeStyle = palette.poolHighlight
+        ctx.lineWidth = 1.0
+        ctx.globalAlpha = 0.75
+        ctx.beginPath()
+        prevX = weatherBinX(ledge, 0)
+        prevY = surfaceY(0)
+        ctx.moveTo(prevX, prevY)
+        for (let i = 1; i < WEATHER_BIN_COUNT; i++) {
+          const curX = weatherBinX(ledge, i)
+          const curY = surfaceY(i)
+          ctx.quadraticCurveTo(prevX, prevY, (prevX + curX) * 0.5, (prevY + curY) * 0.5)
+          prevX = curX
+          prevY = curY
+        }
+        ctx.lineTo(prevX, prevY)
+        ctx.stroke()
+      }
+    }
+    ctx.globalAlpha = 1
+    return
+  }
+
+  if (sim.mood === "sore") {
+    for (let i = 0; i < sim.pool.length; i++) {
+      const p = sim.pool[i]
+      if (p.state === STATE_IDLE) continue
+      const op = p.kind === KIND_CLUMP ? 0.95 : p.opacity
+      ctx.globalAlpha = op
+      ctx.fillStyle = palette.snowShadow
+      ctx.beginPath()
+      ctx.arc(p.x, p.y + 0.8, p.r * 1.12, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.fillStyle = palette.snow
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    if (ledge && ledgeFlatSpan(ledge).valid) {
+      const { x0, x1 } = ledgeFlatSpan(ledge)
+      let hasSnow = false
+      for (let i = 0; i < WEATHER_BIN_COUNT; i++) {
+        if (sim.bins[i] > 0.2) {
+          hasSnow = true
+          break
+        }
+      }
+      if (hasSnow) {
+        // Smooth quadratic Bezier snowdrift path across 44 bins (yours_home_weather_flutter_plan.md §4.2)
+        ctx.globalAlpha = 0.97
+        ctx.fillStyle = palette.snow
+        ctx.beginPath()
+        ctx.moveTo(x0 - 3, ledge.top + 1)
+        let prevX = weatherBinX(ledge, 0)
+        let prevY = ledge.top - sim.bins[0]
+        ctx.lineTo(prevX, prevY)
+        for (let i = 1; i < WEATHER_BIN_COUNT; i++) {
+          const curX = weatherBinX(ledge, i)
+          const curY = ledge.top - sim.bins[i]
+          ctx.quadraticCurveTo(prevX, prevY, (prevX + curX) * 0.5, (prevY + curY) * 0.5)
+          prevX = curX
+          prevY = curY
+        }
+        ctx.lineTo(prevX, prevY)
+        ctx.lineTo(x1 + 3, ledge.top + 1)
+        ctx.closePath()
+        ctx.fill()
+      }
+    }
+    ctx.globalAlpha = 1
+  }
 }
 
-// x, y, side, horizontal and vertical travel, period in seconds (YoursHomeHero).
-const homeSprites = [
-  [14, 34, 118, 10, 8, 9],
-  [238, 6, 92, 8, 10, 11],
-  [132, 150, 150, 14, 9, 13],
-  [-16, 174, 100, 9, 10, 10],
-  [258, 162, 112, 10, 8, 12],
-]
-const posterSprites = [
-  ...homeSprites.slice(0, 3),
-  [-26, 214, 108, 9, 12, 10],
-  [262, 196, 128, 12, 8, 12],
-]
+const moodImageCache: Partial<Record<WorkoutMood, UIImage | null>> = {}
+
+export function getMoodImage(mood: WorkoutMood): UIImage | null {
+  if (mood in moodImageCache) return moodImageCache[mood] ?? null
+  try {
+    const data = Data.fromBase64String(moodPNG[mood])
+    moodImageCache[mood] = data ? UIImage.fromData(data) : null
+  } catch {
+    moodImageCache[mood] = null
+  }
+  return moodImageCache[mood] ?? null
+}
 
 export function YoursWeatherScene({
   mood,
+  light = false,
   paused = false,
-  light,
   poster = false,
+  showMoodEmojis = true,
+  ledgeTop = 186,
+  ledgeInset = 16,
+  ledgeRadius = 28,
 }: {
   mood: WorkoutMood
+  light?: boolean
   paused?: boolean
-  light: boolean
   poster?: boolean
+  showMoodEmojis?: boolean
+  ledgeTop?: number
+  ledgeInset?: number
+  ledgeRadius?: number
 }) {
-  const visual = MOOD_VISUALS[mood]
-  const image = useMemo(() => UIImage.fromBase64String(moodPNG[mood]), [mood])
-  const particles = useMemo(
-    () => createParticles(mood, mood === "meh" ? 18 : mood === "tired" ? 68 : mood === "sore" ? 56 : 36),
-    [mood],
-  )
-  const background = mood === "great" ? {
-    colors: [light ? visual.lightSky : visual.bgTop, light ? ("#FFFFFF" as const) : visual.bgBottom],
-    center: "topTrailing" as const,
-    startRadius: 0, endRadius: poster ? 420 : 720,
-  } : {
-    colors: [light ? visual.lightSky : visual.bgTop, light ? ("#FFFFFF" as const) : visual.bgBottom],
-    startPoint: "top" as const,
-    endPoint: "bottom" as const,
+  const sim = useMemo(() => createWeatherSim(mood, poster ? 0.72 : 1.0), [mood, poster])
+  const moodImg = useMemo(() => (showMoodEmojis ? getMoodImage(mood) : null), [mood, showMoodEmojis])
+
+  function resolveLedge(w: number): WeatherLedge | null {
+    if (w < 120) return null
+    return {
+      left: ledgeInset,
+      right: w - ledgeInset,
+      top: ledgeTop,
+      radius: ledgeRadius,
+    }
   }
-  function draw(
-    ctx: Parameters<CanvasProps["draw"]>[0],
-    size: { width: number; height: number },
-    time: number,
-  ) {
-    drawWeatherFrame(ctx, size, time, mood, particles, light, image, poster)
+
+  if (paused) {
+    return (
+      <Canvas
+        allowsHitTesting={false}
+        frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+        draw={(ctx, size) => {
+          const ledge = resolveLedge(size.width)
+          if (!sim.initialized) {
+            // Pre-warm poster snow/rain so the card ledge already shows accumulation on open/export
+            const steps = poster && (mood === "sore" || mood === "tired") ? 90 : 1
+            for (let i = 0; i < steps; i++) {
+              stepWeatherSim(sim, 0.033, size.width, size.height, ledge)
+            }
+            if (poster && (mood === "great" || mood === "good" || mood === "meh")) {
+              sim.age = 2.6
+            }
+          }
+          drawWeatherScene(ctx, size, sim, light, ledge, moodImg, showMoodEmojis, poster)
+        }}
+      />
+    )
   }
-  return paused ? (
-    <Canvas opaque={false} background={background} draw={(ctx, size) => draw(ctx, size, 2.4)} />
-  ) : (
+
+  return (
     <TimelineCanvas
-      opaque={false}
-      background={background}
-      schedule={{ minimumInterval: 1 / 30 }}
-      draw={draw}
+      allowsHitTesting={false}
+      paused={paused}
+      frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+      draw={(ctx, size, time) => {
+        const dt = sim.lastTime === null ? 0.016 : Math.max(0.001, Math.min(0.05, time - sim.lastTime))
+        sim.lastTime = time
+        const ledge = resolveLedge(size.width)
+        if (!sim.initialized && poster && (mood === "sore" || mood === "tired")) {
+          for (let i = 0; i < 90; i++) {
+            stepWeatherSim(sim, 0.033, size.width, size.height, ledge)
+          }
+        }
+        stepWeatherSim(sim, dt, size.width, size.height, ledge)
+        drawWeatherScene(ctx, size, sim, light, ledge, moodImg, showMoodEmojis, poster)
+      }}
     />
   )
 }

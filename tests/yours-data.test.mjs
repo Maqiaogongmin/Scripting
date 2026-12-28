@@ -20,7 +20,16 @@ const { migrateCustomExercisesDatabase, migrateLocalTrainingDatabase } = await i
 const { LocalTrainingRepository } = await import("../scripts/Yours/data/training-repo.ts")
 const { CustomExerciseRepository } = await import("../scripts/Yours/data/exercise-repo.ts")
 const { EXERCISE_SEED_ITEMS } = await import("../scripts/Yours/assets/exercise-seed.ts")
-const { groupExercisesByBodyPart, matchesExerciseQuery } = await import("../scripts/Yours/data/exercise-identity.ts")
+const {
+  EXERCISE_BODY_PART_PRESETS,
+  groupExercisesByBodyPart,
+  groupExercisesByPart,
+  hasExactExerciseNameMatch,
+  localizedBuiltInExercise,
+  localizedExerciseCategory,
+  matchesExerciseQuery,
+  splitHighlightRuns,
+} = await import("../scripts/Yours/data/exercise-identity.ts")
 const { volumeRangeStart } = await import("../scripts/Yours/data/stats.ts")
 hooks.deregister()
 
@@ -227,4 +236,69 @@ test("routine deletion preserves historical session snapshots; stats exclude fre
   const sunStart = new Date(volumeRangeStart("week", wed, 7) * 1000)
   assert.equal(monStart.getDay(), 1)
   assert.equal(sunStart.getDay(), 0)
+})
+
+test("exercise repository preserves raw bodyPart and orders by body_part ASC, chinese_name ASC", async () => {
+  const { adapter } = createNodeDbAdapter()
+  await migrateCustomExercisesDatabase(adapter)
+  const repo = new CustomExerciseRepository(adapter)
+
+  await repo.saveExercise({ chineseName: "动作B", bodyPart: "腿部", isCustom: true })
+  await repo.saveExercise({ chineseName: "动作A", bodyPart: "腿部", isCustom: true })
+  await repo.saveExercise({ chineseName: "深蹲", bodyPart: "腿", isCustom: true })
+  await repo.saveExercise({ chineseName: "慢跑", bodyPart: "有氧", isCustom: true })
+  await repo.saveExercise({ chineseName: "卧推", bodyPart: "胸", isCustom: true })
+  await repo.saveExercise({ chineseName: "未归类动作", bodyPart: "", isCustom: true })
+
+  const list = await repo.listExercises()
+  assert.equal(list.find((e) => e.chineseName === "深蹲")?.bodyPart, "腿")
+  assert.equal(list.find((e) => e.chineseName === "动作A")?.bodyPart, "腿部")
+  assert.equal(list.find((e) => e.chineseName === "未归类动作")?.bodyPart, "")
+
+  // Same body_part sorted by chinese_name ASC
+  const legFull = list.filter((e) => e.bodyPart === "腿部").map((e) => e.chineseName)
+  assert.deepEqual(legFull, ["动作A", "动作B"])
+
+  // groupExercisesByPart: presets first, custom keys alphabetically ("有氧" < "腿部"), "" last
+  const groups = groupExercisesByPart(list, "", "zh")
+  assert.deepEqual(
+    groups.map((g) => g.partKey),
+    ["胸", "腿", "有氧", "腿部", ""]
+  )
+  assert.deepEqual([...EXERCISE_BODY_PART_PRESETS], ["胸", "背", "腿", "肩", "手臂", "核心", "全身"])
+})
+
+test("built-in exercise localization, category lookup, exact match, and highlight runs", () => {
+  const builtInBench = {
+    remoteId: 73,
+    isCustom: false,
+    chineseName: "杠铃卧推",
+    englishName: "Bench Press",
+    bodyPart: "胸",
+    equipment: "卧推凳、杠铃",
+    primaryMuscles: "胸大肌",
+    description: "",
+  }
+  const customBench = { ...builtInBench, isCustom: true }
+
+  assert.equal(localizedBuiltInExercise(builtInBench, "en")?.name, "Bench Press")
+  assert.equal(localizedBuiltInExercise(builtInBench, "ja")?.name, "ベンチプレス")
+  assert.equal(localizedBuiltInExercise(customBench, "en"), null)
+
+  assert.equal(localizedExerciseCategory("手臂", "en"), "Arms")
+  assert.equal(localizedExerciseCategory("器械", "ja"), "マシン")
+  assert.equal(localizedExerciseCategory("自定义部位", "en"), "自定义部位")
+
+  assert.equal(hasExactExerciseNameMatch([builtInBench], ""), true)
+  assert.equal(hasExactExerciseNameMatch([builtInBench], "杠铃卧推", "zh"), true)
+  assert.equal(hasExactExerciseNameMatch([builtInBench], "bench press", "en"), true)
+  assert.equal(hasExactExerciseNameMatch([builtInBench], "ベンチプレス", "ja"), true)
+  assert.equal(hasExactExerciseNameMatch([builtInBench], "卧推", "zh"), false)
+
+  assert.deepEqual(splitHighlightRuns("Barbell Bench barbell", "barbell"), [
+    { text: "Barbell", matched: true },
+    { text: " Bench ", matched: false },
+    { text: "barbell", matched: true },
+  ])
+  assert.deepEqual(splitHighlightRuns("杠铃卧推", ""), [{ text: "杠铃卧推", matched: false }])
 })

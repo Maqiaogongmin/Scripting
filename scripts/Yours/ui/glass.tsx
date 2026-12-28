@@ -1,58 +1,132 @@
-// Native Liquid Glass wrappers, floating tab bar / iPad sidebar, hold-to-delete button,
-// and glass segmented tabs. Relies on iOS 26+ native glassEffect — no fake blur stacking.
-
 import {
   Button,
-  GlassEffectContainer,
+  Canvas,
+  DragGesture,
   HStack,
   Image,
-  LongPressGesture,
   RoundedRectangle,
   Spacer,
+  Picker,
+  SVG,
   Text,
   VStack,
   ZStack,
+  useEffect,
+  useRef,
   useState,
   type VirtualNode,
 } from "scripting"
-import { LAYOUT, RADII, type YoursPalette } from "./theme"
-
-export type AppTabKey = "home" | "plan" | "exercises" | "profile"
-
-export interface TabItemSpec {
-  key: AppTabKey
-  label: string
-  icon: string
-}
+import { getBrandIconImage, TAB_SVG_TEMPLATE_CODE, type TabIconKey } from "../assets/icons"
+import { uiText, type AppLocale } from "../l10n/index"
+import { brandMarkRadius, LAYOUT, RADII, TYPOGRAPHY, type YoursPalette } from "./theme"
 
 type GlassChild = VirtualNode | null | undefined | boolean
+
+function normalizeChildren(children?: GlassChild | GlassChild[]): VirtualNode | VirtualNode[] | undefined {
+  if (Array.isArray(children)) {
+    return children.filter((c): c is VirtualNode => c != null && typeof c !== "boolean")
+  }
+  return children != null && typeof children !== "boolean" ? children : undefined
+}
+
+export function YoursTabIcon({
+  tabKey,
+  size = 23,
+}: {
+  tabKey: TabIconKey
+  size?: number
+}) {
+  return (
+    <SVG
+      code={TAB_SVG_TEMPLATE_CODE[tabKey]}
+      resizable={true}
+      renderingMode="template"
+      antialiased={true}
+      frame={{ width: size, height: size }}
+    />
+  )
+}
+
+export function YoursBrandMark({
+  size = 40,
+  palette,
+}: {
+  size?: number
+  palette: YoursPalette
+}) {
+  const img = getBrandIconImage()
+  const radius = brandMarkRadius(size)
+  if (img) {
+    return (
+      <Image
+        image={img}
+        resizable={true}
+        scaleToFill={true}
+        frame={{ width: size, height: size }}
+        clipShape={{ type: "rect", cornerRadius: radius, style: "continuous" }}
+      />
+    )
+  }
+  return (
+    <ZStack
+      frame={{ width: size, height: size }}
+      background={palette.accent}
+      clipShape={{ type: "rect", cornerRadius: radius, style: "continuous" }}
+    >
+      <Text font={Math.round(size * 0.45)} fontWeight="heavy" foregroundStyle="#FFFFFF">
+        Y
+      </Text>
+    </ZStack>
+  )
+}
 
 export function YoursGlassCard({
   children,
   padding = LAYOUT.cardPadding,
   radius = RADII.card,
   glass = false,
+  interactive = false,
   palette,
 }: {
   children?: GlassChild | GlassChild[]
   padding?: number
   radius?: number
   glass?: boolean
+  interactive?: boolean
   palette: YoursPalette
 }) {
-  const normalized = Array.isArray(children)
-    ? children.filter((c): c is VirtualNode => c != null && typeof c !== "boolean")
-    : children != null && typeof children !== "boolean"
-      ? children
-      : undefined
+  const normalized = normalizeChildren(children)
+  if (glass) {
+    return (
+      <VStack
+        alignment="leading"
+        spacing={LAYOUT.compactGap}
+        padding={padding}
+        glassEffect={{
+          glass: interactive ? UIGlass.regular().interactive(true) : UIGlass.regular(),
+          shape: { type: "rect", cornerRadius: radius, style: "continuous" },
+        }}
+      >
+        {normalized}
+      </VStack>
+    )
+  }
   return (
     <VStack
       alignment="leading"
       spacing={LAYOUT.compactGap}
       padding={padding}
-      background={glass ? undefined : palette.surface}
-      glassEffect={glass ? {type:"rect",cornerRadius:radius} : undefined}
-      clipShape={glass ? undefined : { type: "rect", cornerRadius: radius }}
+      background={palette.surface}
+      clipShape={{ type: "rect", cornerRadius: radius, style: "continuous" }}
+      overlay={
+        <RoundedRectangle
+          cornerRadius={radius}
+          style="continuous"
+          fill="clear"
+          stroke={{ shapeStyle: palette.border, strokeStyle: { lineWidth: 0.5 } }}
+          allowsHitTesting={false}
+        />
+      }
     >
       {normalized}
     </VStack>
@@ -63,189 +137,203 @@ export function YoursGlassTabs<T extends string>({
   options,
   selected,
   onSelect,
-  palette,
 }: {
   options: readonly { value: T; label: string }[]
   selected: T
   onSelect: (value: T) => void
-  palette: YoursPalette
 }) {
   return (
-    <HStack
-      spacing={4}
-      padding={4}
-      background={palette.panel}
-      clipShape={{ type: "capsule", style: "continuous" }}
+    <Picker
+      title=""
+      value={selected}
+      onChanged={(value: string) => {
+        const option = options.find((item) => item.value === value)
+        if (option && option.value !== selected) onSelect(option.value)
+      }}
+      pickerStyle="segmented"
+      frame={{ maxWidth: "infinity" }}
     >
-      {options.map((opt) => {
-        const active = opt.value === selected
-        return (
-          <Button
-            key={opt.value}
-            action={() => onSelect(opt.value)}
-            buttonStyle="plain"
-            frame={{ maxWidth: "infinity", minHeight: 34 }}
-          >
-            <Text
-              font="subheadline"
-              fontWeight={active ? "semibold" : "regular"}
-              foregroundStyle={active ? palette.fg : palette.muted}
-              padding={{ horizontal: 10, vertical: 6 }}
-              frame={{ maxWidth: "infinity" }}
-              background={active ? palette.elevated : "clear"}
-              clipShape={{ type: "capsule", style: "continuous" }}
-              shadow={active ? { color: "#00000014", radius: 3, y: 1 } : undefined}
-            >
-              {opt.label}
-            </Text>
-          </Button>
-        )
-      })}
-    </HStack>
-  )
-}
-
-export function YoursFloatingTabBar({
-  items,
-  selected,
-  onSelect,
-  palette,
-}: {
-  items: readonly TabItemSpec[]
-  selected: AppTabKey
-  onSelect: (key: AppTabKey) => void
-  palette: YoursPalette
-}) {
-  return (
-    <GlassEffectContainer spacing={10}>
-      <HStack
-        spacing={4}
-        padding={{ horizontal: 10, vertical: 6 }}
-        frame={{ height: LAYOUT.tabBarHeight }}
-        background={palette.surface}
-        clipShape={{ type: "rect", cornerRadius: RADII.tabCapsule }}
-        glassEffect={true}
-        shadow={{ color: "#00000033", radius: 14, y: 6 }}
-      >
-        {items.map((item) => {
-          const active = item.key === selected
-          return (
-            <Button
-              key={item.key}
-              action={() => onSelect(item.key)}
-              buttonStyle="plain"
-              frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-            >
-              <VStack
-                spacing={2}
-                frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-                background={active ? palette.accentSoft : "clear"}
-                clipShape={{ type: "capsule", style: "continuous" }}
-              >
-                <Image
-                  systemName={item.icon}
-                  font="title3"
-                  foregroundStyle={active ? palette.accent : palette.muted}
-                />
-                <Text
-                  font="caption2"
-                  fontWeight={active ? "semibold" : "regular"}
-                  foregroundStyle={active ? palette.accent : palette.muted}
-                >
-                  {item.label}
-                </Text>
-              </VStack>
-            </Button>
-          )
-        })}
-      </HStack>
-    </GlassEffectContainer>
-  )
-}
-
-export function YoursSideTabBar({
-  items,
-  selected,
-  onSelect,
-  palette,
-}: {
-  items: readonly TabItemSpec[]
-  selected: AppTabKey
-  onSelect: (key: AppTabKey) => void
-  palette: YoursPalette
-}) {
-  return (
-    <VStack
-      spacing={12}
-      padding={{ vertical: 20, horizontal: 10 }}
-      frame={{ width: LAYOUT.sidebarWidth, maxHeight: "infinity" }}
-      background={palette.panel}
-    >
-      {items.map((item) => {
-        const active = item.key === selected
-        return (
-          <Button key={item.key} action={() => onSelect(item.key)} buttonStyle="plain">
-            <VStack
-              spacing={4}
-              padding={{ vertical: 10, horizontal: 6 }}
-              frame={{ maxWidth: "infinity" }}
-              background={active ? palette.accentSoft : "clear"}
-              clipShape={{ type: "rect", cornerRadius: 14 }}
-            >
-              <Image
-                systemName={item.icon}
-                font="title3"
-                foregroundStyle={active ? palette.accent : palette.muted}
-              />
-              <Text
-                font="caption"
-                fontWeight={active ? "bold" : "regular"}
-                foregroundStyle={active ? palette.fg : palette.muted}
-              >
-                {item.label}
-              </Text>
-            </VStack>
-          </Button>
-        )
-      })}
-      <Spacer />
-    </VStack>
+      {options.map(({ value, label }) => <Text key={value} tag={value}>{label}</Text>)}
+    </Picker>
   )
 }
 
 /**
- * Hold-to-confirm destructive action button (never downgrades delete to a single tap).
+ * Hold-to-confirm destructive action button faithful to Flutter yours_hold_button.dart:
+ * - Left-to-right fill progress bar over `durationMs` (default 850ms)
+ * - Cancels if dragged > 16pt or released early, animating back + horizontal shake + temporary hint
+ * - HapticFeedback.lightImpact() on start, mediumImpact() on confirm
  */
 export function YoursHoldButton({
   title,
+  holdHint,
+  durationMs = 850,
+  danger = true,
+  expand = true,
+  locale = "zh",
   onConfirm,
   palette,
 }: {
   title: string
+  holdHint?: string
+  durationMs?: number
+  danger?: boolean
+  expand?: boolean
+  locale?: AppLocale
   onConfirm: () => void
   palette: YoursPalette
 }) {
-  const [pressing, setPressing] = useState(false)
-  return (
-    <ZStack
-      frame={{ maxWidth: "infinity", minHeight: 44 }}
-      background={pressing ? palette.danger : "#C94A3A22"}
-      clipShape={{ type: "rect", cornerRadius: RADII.button }}
-      gesture={LongPressGesture({ minDuration: 750 }).onChanged((val) => {
-        setPressing(Boolean(val))
-      }).onEnded(() => {
-        setPressing(false)
+  const [progress, setProgress] = useState(0)
+  const [showingHint, setShowingHint] = useState(false)
+  const [shakeX, setShakeX] = useState(0)
+  const activeRef = useRef(false)
+  const completedRef = useRef(false)
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const shakeTimersRef = useRef<ReturnType<typeof setTimeout>[]>([])
+
+  const resolvedHint =
+    holdHint ?? uiText(locale, "请长按不放以确认", "Hold to confirm", "長押しして確定")
+  const toneColor = danger ? palette.danger : palette.fg
+  const fillColor = danger
+    ? palette.brightness === "light"
+      ? "rgba(201, 74, 58, 0.16)"
+      : "rgba(237, 59, 77, 0.16)"
+    : palette.brightness === "light"
+      ? "rgba(216, 111, 50, 0.16)"
+      : "rgba(232, 121, 58, 0.16)"
+
+  function clearShakeTimers() {
+    for (const id of shakeTimersRef.current) {
+      clearTimeout(id)
+    }
+    shakeTimersRef.current = []
+  }
+
+  function clearTimers() {
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current)
+      intervalRef.current = null
+    }
+    if (hintTimerRef.current) {
+      clearTimeout(hintTimerRef.current)
+      hintTimerRef.current = null
+    }
+    clearShakeTimers()
+  }
+
+  useEffect(() => () => clearTimers(), [])
+
+  function triggerShakeAndHint() {
+    setShowingHint(true)
+    clearShakeTimers()
+    const offsets = [-7, 7, -5, 4, -2, 0]
+    shakeTimersRef.current = offsets.map((dx, i) => setTimeout(() => setShakeX(dx), i * 50))
+    if (hintTimerRef.current) clearTimeout(hintTimerRef.current)
+    hintTimerRef.current = setTimeout(() => {
+      setShowingHint(false)
+    }, 1600)
+  }
+
+  function startHold() {
+    if (activeRef.current) return
+    activeRef.current = true
+    completedRef.current = false
+    setShowingHint(false)
+    const startedAt = Date.now()
+    HapticFeedback.lightImpact()
+    if (intervalRef.current) clearInterval(intervalRef.current)
+    intervalRef.current = setInterval(() => {
+      if (!activeRef.current) return
+      const ratio = Math.min(1, (Date.now() - startedAt) / durationMs)
+      setProgress(ratio)
+      if (ratio >= 1 && !completedRef.current) {
+        completedRef.current = true
+        activeRef.current = false
+        if (intervalRef.current) {
+          clearInterval(intervalRef.current)
+          intervalRef.current = null
+        }
+        HapticFeedback.mediumImpact()
         onConfirm()
-      })}
+        setProgress(0)
+      }
+    }, 24)
+  }
+
+  function cancelHold(showHint: boolean) {
+    if (!activeRef.current) return
+    activeRef.current = false
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current)
+      intervalRef.current = null
+    }
+    setProgress(0)
+    if (showHint && !completedRef.current) {
+      triggerShakeAndHint()
+    }
+  }
+
+  return (
+    <HStack
+      spacing={0}
+      padding={{ horizontal: 20 }}
+      frame={expand ? { maxWidth: "infinity", height: 50 } : { minWidth: 96, height: 50 }}
+      background={
+        <ZStack alignment="leading" background={palette.surface}>
+          <Canvas
+            opaque={false}
+            allowsHitTesting={false}
+            draw={(ctx, size) => {
+              if (progress <= 0) return
+              ctx.fillStyle = fillColor
+              ctx.fillRect(0, 0, size.width * Math.min(1, progress), size.height)
+            }}
+          />
+        </ZStack>
+      }
+      clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
+      overlay={
+        <RoundedRectangle
+          cornerRadius={16}
+          style="continuous"
+          fill="clear"
+          stroke={{ shapeStyle: palette.border, strokeStyle: { lineWidth: 1 } }}
+          allowsHitTesting={false}
+        />
+      }
+      contentShape={{ type: "rect", cornerRadius: 16 }}
+      offset={{ x: shakeX, y: 0 }}
+      animation={{ animation: Animation.easeOut(0.12), value: shakeX }}
+      gesture={DragGesture({ minDistance: 0 })
+        .onChanged((val) => {
+          const dist = Math.hypot(val.translation.width, val.translation.height)
+          if (dist > 16) {
+            cancelHold(true)
+            return
+          }
+          if (!activeRef.current && !completedRef.current) {
+            startHold()
+          }
+        })
+        .onEnded(() => {
+          if (!completedRef.current) {
+            cancelHold(true)
+          }
+          completedRef.current = false
+        })}
     >
+      {expand ? <Spacer /> : null}
       <Text
-        font="subheadline"
-        fontWeight="semibold"
-        foregroundStyle={pressing ? "#FFFFFF" : palette.danger}
+        font={TYPOGRAPHY.button}
+        fontWeight="heavy"
+        foregroundStyle={toneColor}
+        lineLimit={1}
       >
-        {pressing ? "继续按住确认…" : title}
+        {showingHint ? resolvedHint : title}
       </Text>
-    </ZStack>
+      {expand ? <Spacer /> : null}
+    </HStack>
   )
 }
 
@@ -267,14 +355,14 @@ export function YoursMetricPill({
       padding={{ horizontal: 12, vertical: 8 }}
       frame={{ maxWidth: "infinity", alignment: "leading" }}
       background={palette.panel}
-      clipShape={{ type: "rect", cornerRadius: RADII.compactInput }}
+      clipShape={{ type: "rect", cornerRadius: RADII.compactInput, style: "continuous" }}
     >
-      <Text font="caption" foregroundStyle={palette.muted}>
+      <Text font={TYPOGRAPHY.label} fontWeight="heavy" foregroundStyle={palette.muted}>
         {label}
       </Text>
       <Text
-        font="headline"
-        fontWeight="bold"
+        font={TYPOGRAPHY.metric}
+        fontWeight="heavy"
         foregroundStyle={accent ?? palette.fg}
         monospacedDigit={true}
       >

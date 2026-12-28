@@ -2,7 +2,6 @@
 
 import type { DbExecutor } from "./db"
 import { boolToInt, intToBool, safeJsonParse } from "./db"
-import { standardizeBodyPart } from "./exercise-identity"
 import type { CustomExercise } from "./models"
 import { generateUuid, nowUnixSeconds } from "./models"
 
@@ -27,7 +26,7 @@ function mapExercise(r: Row): CustomExercise {
     remoteId: r.remote_id == null ? null : Number(r.remote_id),
     chineseName: String(r.chinese_name ?? ""),
     englishName: String(r.english_name ?? ""),
-    bodyPart: standardizeBodyPart(String(r.body_part ?? "")),
+    bodyPart: String(r.body_part ?? ""),
     equipment: String(r.equipment ?? ""),
     primaryMuscles: String(r.primary_muscles ?? ""),
     description: String(r.description ?? ""),
@@ -80,7 +79,7 @@ export class CustomExerciseRepository {
         item.remoteId ?? null,
         item.chineseName.trim(),
         (item.englishName ?? "").trim(),
-        standardizeBodyPart(item.bodyPart),
+        item.bodyPart.trim(),
         (item.equipment ?? "").trim(),
         (item.primaryMuscles ?? "").trim(),
         (item.description ?? "").trim(),
@@ -97,7 +96,7 @@ export class CustomExerciseRepository {
   async listExercises(options?: { includeDeleted?: boolean }): Promise<CustomExercise[]> {
     const where = options?.includeDeleted ? "" : "WHERE deleted = 0"
     const rows = await this.db.fetchAll<Row>(
-      `SELECT * FROM custom_exercises ${where} ORDER BY is_custom DESC, chinese_name ASC, id ASC`
+      `SELECT * FROM custom_exercises ${where} ORDER BY body_part ASC, chinese_name ASC, id ASC`
     )
     return rows.map(mapExercise)
   }
@@ -139,7 +138,7 @@ export class CustomExerciseRepository {
     const syncId = existing?.syncId || input.syncId || generateUuid()
     const chineseName = input.chineseName.trim()
     const englishName = (input.englishName ?? existing?.englishName ?? "").trim()
-    const bodyPart = standardizeBodyPart(input.bodyPart)
+    const bodyPart = input.bodyPart.trim()
     const equipment = (input.equipment ?? existing?.equipment ?? "").trim()
     const primaryMuscles = (input.primaryMuscles ?? existing?.primaryMuscles ?? "").trim()
     const description = (input.description ?? existing?.description ?? "").trim()

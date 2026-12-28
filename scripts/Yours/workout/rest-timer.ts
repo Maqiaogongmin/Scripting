@@ -20,6 +20,7 @@ export interface RestTimerState {
 
 export interface RestTimerSnapshot {
   active: boolean
+  targetFlat: number | null
   remainingSeconds: number // negative when in overtime
   overtimeSeconds: number
   isOvertime: boolean
@@ -103,6 +104,7 @@ export function evaluateRestTimer(
       nextState: state,
       snapshot: {
         active: false,
+        targetFlat: null,
         remainingSeconds: 0,
         overtimeSeconds: 0,
         isOvertime: false,
@@ -142,6 +144,7 @@ export function evaluateRestTimer(
     nextState,
     snapshot: {
       active: true,
+      targetFlat: state.targetFlat,
       remainingSeconds,
       overtimeSeconds,
       isOvertime,

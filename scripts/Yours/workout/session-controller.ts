@@ -492,10 +492,32 @@ export class WorkoutSessionController {
    * Clears stale drafts for that block; leaves duplicate-named blocks, routine,
    * and historical sessions completely untouched.
    */
-  async replaceAction(actionIndex: number, newExercise: { name: string; id?: number | null; syncId?: string | null }): Promise<void> {
+  async replaceAction(
+    actionIndex: number,
+    newExercise: {
+      name: string
+      id?: number | null
+      syncId?: string | null
+      targetSets?: number
+      targetReps?: number | null
+      targetWeight?: number | null
+      targetDurationSeconds?: number | null
+      restSeconds?: number | null
+      recordMode?: "standard" | "free"
+      note?: string
+    }
+  ): Promise<void> {
     if (!this.session) return
     const current = this.actions[actionIndex]
     if (!current) return
+    const nextMode =
+      newExercise.recordMode !== undefined
+        ? normalizeRecordMode(newExercise.recordMode)
+        : normalizeRecordMode(current.recordMode)
+    const nextSets =
+      newExercise.targetSets !== undefined
+        ? Math.max(1, Math.min(20, Math.round(newExercise.targetSets)))
+        : normalizeTargetSetsForRecordMode(nextMode, current.targetSets)
     const updatedActions = this.actions.map((a, idx) =>
       idx === actionIndex
         ? {
@@ -503,6 +525,25 @@ export class WorkoutSessionController {
             exerciseName: newExercise.name.trim(),
             exerciseId: newExercise.id ?? null,
             exerciseSyncId: newExercise.syncId ?? null,
+            recordMode: nextMode,
+            targetSets: nextSets,
+            targetReps:
+              nextMode === "free"
+                ? null
+                : newExercise.targetReps !== undefined
+                  ? newExercise.targetReps
+                  : a.targetReps,
+            targetWeight:
+              newExercise.targetWeight !== undefined ? newExercise.targetWeight : a.targetWeight,
+            targetDurationSeconds:
+              nextMode === "free"
+                ? newExercise.targetDurationSeconds !== undefined
+                  ? newExercise.targetDurationSeconds
+                  : (a.targetDurationSeconds ?? 0)
+                : null,
+            restSeconds:
+              newExercise.restSeconds !== undefined ? newExercise.restSeconds : a.restSeconds,
+            note: newExercise.note !== undefined ? newExercise.note : a.note,
           }
         : a
     )
@@ -519,6 +560,9 @@ export class WorkoutSessionController {
       }
     }
     this.flatSets = buildFlatSets(this.actions)
+    if (this.exerciseIndex === actionIndex && this.setIndex > nextSets) {
+      this.setIndex = nextSets
+    }
     this.emit()
   }
 

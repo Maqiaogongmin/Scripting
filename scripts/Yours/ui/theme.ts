@@ -20,26 +20,38 @@ export interface YoursPalette {
   accentPressed: HexColor
   accentSoft: HexColor
   danger: HexColor
+  dangerSoft: HexColor
   success: HexColor
   warn: HexColor
+  controlOverlay: HexColor
+  controlOverlayFg: HexColor
+  controlOverlayMuted: HexColor
+  controlOverlayBorder: HexColor
+  segmentedTrack: HexColor
 }
 
 export const LIGHT_PALETTE: YoursPalette = {
   brightness: "light",
   bg: "#FFFFFF",
-  surface: "#F7F7F7",
-  panel: "#F8F8F8",
+  surface: "#F6F6F7",
+  panel: "#F6F6F7",
   elevated: "#FFFFFF",
   fg: "#1F1A17",
   muted: "#6B6B71",
   subtle: "#A2A2A8",
-  border: "#EAEAEA",
-  accent: "#E8793A",
+  border: "#E6E6E9",
+  accent: "#D86F32",
   accentPressed: "#BF5D26",
-  accentSoft: "#E8793A22",
+  accentSoft: "#D86F3224",
   danger: "#C94A3A",
+  dangerSoft: "#C94A3A14",
   success: "#3F8F5B",
   warn: "#B88221",
+  controlOverlay: "#EFEFF1",
+  controlOverlayFg: "#3A3A40",
+  controlOverlayMuted: "#7A7A80",
+  controlOverlayBorder: "#E1E1E5",
+  segmentedTrack: "#1F1A170F",
 }
 
 export const DARK_PALETTE: YoursPalette = {
@@ -56,29 +68,45 @@ export const DARK_PALETTE: YoursPalette = {
   accentPressed: "#FF8A4D",
   accentSoft: "#E8793A26",
   danger: "#ED3B4D",
+  dangerSoft: "#ED3B4D14",
   success: "#5FAA73",
   warn: "#E2AA45",
+  controlOverlay: "#242431",
+  controlOverlayFg: "#F2F0ED",
+  controlOverlayMuted: "#AAA5B6",
+  controlOverlayBorder: "#383747",
+  segmentedTrack: "#F2F0ED0F",
 }
 
 export const RADII = {
-  card: 20,
+  sm: 10,
+  md: 14,
+  lg: 18,
+  xl: 24,
+  pill: 999,
+  card: 24,
   input: 14,
   compactInput: 10,
-  button: 14,
-  status: 10,
-  sheet: 24,
-  tabCapsule: 31,
+  button: 18,
+  status: 999,
+  sheet: 28,
   poster: 18,
 } as const
 
+export const SPACING = {
+  xs: 4,
+  sm: 8,
+  md: 16,
+  lg: 24,
+  xl: 32,
+} as const
+
 export const LAYOUT = {
-  pageInset: 20,
-  cardPadding: 16,
-  componentGap: 14,
+  pageInset: 16,
+  cardPadding: 18,
+  componentGap: 16,
   compactGap: 8,
   formGap: 14,
-  tabBarHeight: 62,
-  sidebarWidth: 96,
   tabletShortestSide: 700,
   workoutMaxWidth: 460,
   workoutTitleFontSize: 17,
@@ -88,6 +116,24 @@ export const LAYOUT = {
   posterExportWidth: 1080,
   posterExportHeight: 1728,
 } as const
+
+export const TYPOGRAPHY = {
+  pageTitle: 28,
+  cardTitle: 18,
+  body: 14,
+  bodyMuted: 13,
+  label: 12,
+  metric: 20,
+  time: 16,
+  button: 15,
+  workoutNumber: 38,
+  timerNumber: 34,
+  sideNavLabel: 12,
+} as const
+
+export function brandMarkRadius(size: number): number {
+  return size * 0.2237
+}
 
 export function getPalette(themeMode: ThemeModeSetting, systemDark = true): YoursPalette {
   if (themeMode === "light") return LIGHT_PALETTE

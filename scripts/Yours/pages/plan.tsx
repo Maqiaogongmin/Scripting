@@ -1,26 +1,315 @@
-import { exerciseLabel } from "../assets/exercise-seed"
-// Plan page: Active/Archived segmented list, Plan Edit (4w x 4d default),
-// Plan Detail (expandable weeks, completion toggle, start workout), Day Edit.
+// Strict 1:1 port of Flutter Yours Plan pages (lib/redesign/pages/plan/plan_page*.dart):
+// - PlanPage: Active/Archived YoursGlassTabs, swipe-to-reveal Edit/Delete card wrapper,
+//   menu (Edit / Archive or Restore / Delete), in-page delete confirmation modal, empty state.
+// - PlanDetailView: bare `<` + centered `训练日选择`, summary card, collapsible week accordion
+//   cards with persisted fold state (Storage), week completion checkmark, D# badges,
+//   day preview tapping to DayEditView, orange play circle starting workout, archived restore modal.
+// - PlanEditView: full-screen plan editor with name, cycle (1-12), days/week (1-7),
+//   collapsible EditableWeekBlock cards with 2-column LazyVGrid of day cells.
+// - DayEditView: full-screen day editor with name, tonal Add Exercise button, ordered exercise
+//   cards with index badge, Remove, Standard/Free mode switch, compact target inputs, and note.
 
 import {
   Button,
-  DisclosureGroup,
+  Circle,
+  DragGesture,
   HStack,
   Image,
+  LazyVGrid,
   Menu,
+  RoundedRectangle,
   ScrollView,
   Spacer,
   Text,
   TextField,
   VStack,
+  ZStack,
+  useEffect,
   useState,
+  type Color,
 } from "scripting"
-import type { CustomExercise, RecordMode, Routine, TrainingAction, TrainingDay } from "../data/models"
+import { exerciseLabel } from "../assets/exercise-seed"
+import type {
+  CustomExercise,
+  RecordMode,
+  Routine,
+  TrainingAction,
+  TrainingDay,
+} from "../data/models"
+import { normalizeRecordMode, normalizeTargetSetsForRecordMode } from "../data/models"
 import type { LocalTrainingRepository } from "../data/training-repo"
-import { t, uiText, type AppLocale } from "../l10n/index"
-import { YoursGlassCard, YoursGlassTabs, YoursHoldButton } from "../ui/glass"
-import { LAYOUT, RADII, type YoursPalette } from "../ui/theme"
+import { t, type AppLocale } from "../l10n/index"
+import { YoursGlassTabs } from "../ui/glass"
+import { LAYOUT, type YoursPalette } from "../ui/theme"
 import { ExercisePickerView } from "./exercises"
+
+const EDIT_GRID_COLUMNS = Array.from({ length: 2 }, () => ({
+  size: { type: "flexible" as const, min: 100, max: "infinity" as const },
+  spacing: 10,
+  alignment: "center" as const,
+}))
+
+const SWIPE_ACTION_WIDTH = 160
+
+interface DraftDayEntry {
+  week: number
+  day: number
+  name: string
+  actions: TrainingAction[]
+}
+
+interface DraftPlanState {
+  id?: number
+  syncId?: string
+  name: string
+  totalWeeks: number
+  daysPerWeek: number
+  archived: boolean
+  completedWeeks: number[]
+  days: Record<string, DraftDayEntry>
+}
+
+function dayMapKey(week: number, day: number): string {
+  return `${week}-${day}`
+}
+
+function foldStorageKey(routine: Routine, week: number): string {
+  const id = routine.syncId || String(routine.id)
+  return `yours_plan_week_fold_${id}_${week}`
+}
+
+function loadFoldedWeeks(routine: Routine): number[] {
+  const collapsed: number[] = []
+  try {
+    for (let w = 1; w <= routine.totalWeeks; w++) {
+      const val = Storage.get<boolean>(foldStorageKey(routine, w))
+      if (val === true) collapsed.push(w)
+    }
+  } catch {
+    // ignore storage errors in restricted environments
+  }
+  return collapsed
+}
+
+function saveFoldedWeek(routine: Routine, week: number, collapsed: boolean): void {
+  try {
+    Storage.set(foldStorageKey(routine, week), collapsed)
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function formatWeightShort(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return ""
+  return Number.isInteger(value) ? String(value) : value.toFixed(1)
+}
+
+function softAccentBg(palette: YoursPalette): Color {
+  return palette.brightness === "light" ? "rgba(216, 111, 50, 0.14)" : "rgba(232, 121, 58, 0.16)"
+}
+
+function softMutedBg(palette: YoursPalette): Color {
+  return palette.brightness === "light" ? "rgba(0, 0, 0, 0.06)" : "rgba(255, 255, 255, 0.08)"
+}
+
+function modalScrimBg(palette: YoursPalette): Color {
+  return palette.brightness === "light" ? "rgba(0, 0, 0, 0.28)" : "rgba(0, 0, 0, 0.56)"
+}
+
+function CardBorderOverlay({
+  radius,
+  color,
+  lineWidth = 1,
+}: {
+  radius: number
+  color: Color
+  lineWidth?: number
+}) {
+  return (
+    <RoundedRectangle
+      cornerRadius={radius}
+      style="continuous"
+      fill="clear"
+      stroke={{ shapeStyle: color, strokeStyle: { lineWidth } }}
+      allowsHitTesting={false}
+    />
+  )
+}
+
+function SwipeActionsPlanCard({
+  routine,
+  subtitle,
+  palette,
+  locale,
+  onOpen,
+  onEdit,
+  onToggleArchive,
+  onRequestDelete,
+}: {
+  routine: Routine & { scheduledDays?: number }
+  subtitle: string
+  palette: YoursPalette
+  locale: AppLocale
+  onOpen: () => void
+  onEdit: () => void
+  onToggleArchive: () => void
+  onRequestDelete: () => void
+}) {
+  const [slideX, setSlideX] = useState(0)
+  const [revealed, setRevealed] = useState(false)
+  const [startOffset, setStartOffset] = useState(0)
+
+  function closeSwipe() {
+    setSlideX(0)
+    setRevealed(false)
+    setStartOffset(0)
+  }
+
+  return (
+    <ZStack
+      alignment="trailing"
+      frame={{ maxWidth: "infinity", minHeight: 110 }}
+      clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
+    >
+      {/* Revealed trailing Edit/Delete action strip */}
+      <HStack spacing={0} frame={{ width: SWIPE_ACTION_WIDTH, minHeight: 110 }}>
+        <Button
+          action={() => {
+            closeSwipe()
+            onEdit()
+          }}
+          buttonStyle="plain"
+          frame={{ width: SWIPE_ACTION_WIDTH / 2, maxHeight: "infinity" }}
+        >
+          <VStack
+            spacing={4}
+            frame={{ width: SWIPE_ACTION_WIDTH / 2, minHeight: 110 }}
+            background={palette.accent}
+          >
+            <Image systemName="pencil" font={18} fontWeight="semibold" foregroundStyle="#FFFFFF" />
+            <Text font={12} fontWeight="bold" foregroundStyle="#FFFFFF">
+              {t(locale, "commonEdit")}
+            </Text>
+          </VStack>
+        </Button>
+        <Button
+          action={() => {
+            closeSwipe()
+            onRequestDelete()
+          }}
+          buttonStyle="plain"
+          frame={{ width: SWIPE_ACTION_WIDTH / 2, maxHeight: "infinity" }}
+        >
+          <VStack
+            spacing={4}
+            frame={{ width: SWIPE_ACTION_WIDTH / 2, minHeight: 110 }}
+            background={palette.danger}
+          >
+            <Image systemName="trash" font={18} fontWeight="semibold" foregroundStyle="#FFFFFF" />
+            <Text font={12} fontWeight="bold" foregroundStyle="#FFFFFF">
+              {t(locale, "commonDelete")}
+            </Text>
+          </VStack>
+        </Button>
+      </HStack>
+
+      {/* Foreground plan card */}
+      <HStack
+        alignment="center"
+        spacing={12}
+        padding={16}
+        frame={{ maxWidth: "infinity", minHeight: 110, alignment: "leading" }}
+        background={palette.surface}
+        clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
+        overlay={<CardBorderOverlay radius={24} color={palette.border} />}
+        offset={{ x: slideX, y: 0 }}
+        animation={
+          revealed || slideX === 0
+            ? { animation: Animation.smooth({ duration: 0.18 }), value: slideX }
+            : undefined
+        }
+        onTapGesture={() => {
+          if (revealed) {
+            closeSwipe()
+          } else {
+            onOpen()
+          }
+        }}
+        gesture={DragGesture({ minDistance: 12 })
+          .onChanged((val) => {
+            const dx = val.translation.width
+            const dy = val.translation.height
+            if (Math.abs(dx) < Math.abs(dy) && !revealed) return
+            const next = Math.max(-SWIPE_ACTION_WIDTH, Math.min(0, startOffset + dx))
+            setSlideX(next)
+          })
+          .onEnded((val) => {
+            const nextRaw = Math.max(
+              -SWIPE_ACTION_WIDTH,
+              Math.min(0, startOffset + val.translation.width),
+            )
+            const shouldReveal = nextRaw < -SWIPE_ACTION_WIDTH * 0.45
+            setRevealed(shouldReveal)
+            setSlideX(shouldReveal ? -SWIPE_ACTION_WIDTH : 0)
+            setStartOffset(shouldReveal ? -SWIPE_ACTION_WIDTH : 0)
+          })}
+      >
+        <VStack
+          alignment="leading"
+          spacing={4}
+          frame={{ maxWidth: "infinity", alignment: "leading" }}
+        >
+          <Text
+            font={18}
+            fontWeight="heavy"
+            lineLimit={2}
+            foregroundStyle={palette.fg}
+          >
+            {routine.name}
+          </Text>
+          <Text
+            font={13}
+            lineLimit={2}
+            foregroundStyle={palette.muted}
+          >
+            {subtitle}
+          </Text>
+        </VStack>
+
+        <Menu
+          label={
+            <ZStack frame={{ width: 32, height: 32 }}>
+              <Image systemName="ellipsis" font={17} foregroundStyle={palette.muted} />
+            </ZStack>
+          }
+        >
+          <Button
+            title={t(locale, "commonEdit")}
+            action={() => {
+              closeSwipe()
+              onEdit()
+            }}
+          />
+          <Button
+            title={routine.archived ? t(locale, "planRestoreActive") : t(locale, "planArchive")}
+            action={() => {
+              closeSwipe()
+              onToggleArchive()
+            }}
+          />
+          <Button
+            title={t(locale, "commonDelete")}
+            role="destructive"
+            action={() => {
+              closeSwipe()
+              onRequestDelete()
+            }}
+          />
+        </Menu>
+      </HStack>
+    </ZStack>
+  )
+}
 
 export function PlanPage({
   routines,
@@ -41,14 +330,88 @@ export function PlanPage({
 }) {
   const [filter, setFilter] = useState<"active" | "archived">("active")
   const [selectedRoutine, setSelectedRoutine] = useState<Routine | null>(null)
-  const [editingRoutine, setEditingRoutine] = useState<{
-    id?: number
-    name: string
-    totalWeeks: string
-    daysPerWeek: string
-  } | null>(null)
+  const [editingPlan, setEditingPlan] = useState<DraftPlanState | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<Routine | null>(null)
+  const [errorText, setErrorText] = useState<string | null>(null)
 
   const visibleRoutines = routines.filter((r) => (filter === "archived" ? r.archived : !r.archived))
+
+  async function openPlanEditor(source?: Routine) {
+    try {
+      if (!source) {
+        setEditingPlan({
+          name: t(locale, "planNewName"),
+          totalWeeks: 4,
+          daysPerWeek: 4,
+          archived: false,
+          completedWeeks: [],
+          days: {},
+        })
+        return
+      }
+      const existingDays = await repo.listDaysForRoutine(source.id)
+      const days: Record<string, DraftDayEntry> = {}
+      for (const d of existingDays) {
+        days[dayMapKey(d.week, d.day)] = {
+          week: d.week,
+          day: d.day,
+          name: d.name,
+          actions: d.actions.map((a) => ({ ...a })),
+        }
+      }
+      setEditingPlan({
+        id: source.id,
+        syncId: source.syncId,
+        name: source.name,
+        totalWeeks: source.totalWeeks,
+        daysPerWeek: source.daysPerWeek,
+        archived: source.archived,
+        completedWeeks: [...source.completedWeeks],
+        days,
+      })
+    } catch (err) {
+      setErrorText(t(locale, "planLocalSaveFailed", { error: err instanceof Error ? err.message : String(err) }))
+    }
+  }
+
+  if (editingPlan) {
+    return (
+      <PlanEditView
+        initial={editingPlan}
+        exercises={exercises}
+        locale={locale}
+        palette={palette}
+        onCancel={() => setEditingPlan(null)}
+        onSave={async (draft) => {
+          try {
+            const payloadDays = Object.values(draft.days).map((d) => ({
+              week: d.week,
+              day: d.day,
+              name: d.name,
+              actions: d.actions,
+            }))
+            await repo.saveRoutine({
+              id: draft.id,
+              syncId: draft.syncId,
+              name: draft.name.trim() || t(locale, "planNewName"),
+              totalWeeks: draft.totalWeeks,
+              daysPerWeek: draft.daysPerWeek,
+              archived: draft.archived,
+              completedWeeks: draft.completedWeeks,
+              days: payloadDays,
+            })
+            setEditingPlan(null)
+            setErrorText(null)
+            await onChanged()
+          } catch (err) {
+            setErrorText(
+              t(locale, "planLocalSaveFailed", { error: err instanceof Error ? err.message : String(err) }),
+            )
+          }
+        }}
+      />
+    )
+  }
 
   if (selectedRoutine) {
     const fresh = routines.find((r) => r.id === selectedRoutine.id) ?? selectedRoutine
@@ -67,156 +430,204 @@ export function PlanPage({
   }
 
   return (
-    <ScrollView>
-      <VStack
-        alignment="leading"
-        spacing={LAYOUT.componentGap}
-        padding={{ horizontal: LAYOUT.pageInset, top: 12, bottom: 110 }}
-      >
-        <HStack>
-          <Text font="title" fontWeight="bold" foregroundStyle={palette.fg}>
-            {t(locale, "planTitle")}
-          </Text>
-          <Spacer />
-          <Button
-            action={() => setEditingRoutine({ name: "", totalWeeks: "4", daysPerWeek: "4" })}
-            buttonStyle="plain"
-          >
-            <Text font="headline" fontWeight="semibold" foregroundStyle={palette.accent}>
-              {t(locale, "planCreate")}
+    <ZStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }} background={palette.bg}>
+      <ScrollView tint={palette.accent} background={palette.bg}>
+        <VStack
+          alignment="leading"
+          spacing={0}
+          padding={{
+            horizontal: LAYOUT.pageInset,
+            top: 12,
+            bottom: 28,
+          }}
+        >
+          {/* YoursPageHeader */}
+          <HStack padding={{ bottom: 14 }} frame={{ maxWidth: "infinity" }}>
+            <Text font={28} fontWeight="heavy" foregroundStyle={palette.fg}>
+              {t(locale, "planTitle")}
             </Text>
-          </Button>
-        </HStack>
-
-        <YoursGlassTabs
-          options={[
-            { value: "active", label: t(locale, "planActive") },
-            { value: "archived", label: t(locale, "planArchived") },
-          ]}
-          selected={filter}
-          onSelect={(v) => setFilter(v)}
-          palette={palette}
-        />
-
-        {editingRoutine ? (
-          <YoursGlassCard palette={palette}>
-            <HStack>
-              <Text font="headline" fontWeight="semibold" foregroundStyle={palette.fg}>
-                {editingRoutine.id != null ? "编辑计划" : "新建计划"}
-              </Text>
-              <Spacer />
-              <Button title="取消" action={() => setEditingRoutine(null)} />
-            </HStack>
-            <TextField
-              title="计划名称"
-              prompt="如：推拉腿 4 周周期"
-              value={editingRoutine.name}
-              onChanged={(name) => setEditingRoutine({ ...editingRoutine, name })}
-              padding={10}
-              background={palette.panel}
-              clipShape={{ type: "rect", cornerRadius: RADII.compactInput }}
-            />
-            <HStack spacing={10}>
-              <TextField
-                title="周数"
-                prompt="4"
-                value={editingRoutine.totalWeeks}
-                onChanged={(totalWeeks) => setEditingRoutine({ ...editingRoutine, totalWeeks })}
-                padding={10}
-                background={palette.panel}
-                clipShape={{ type: "rect", cornerRadius: RADII.compactInput }}
-              />
-              <TextField
-                title="每周天数"
-                prompt="4"
-                value={editingRoutine.daysPerWeek}
-                onChanged={(daysPerWeek) => setEditingRoutine({ ...editingRoutine, daysPerWeek })}
-                padding={10}
-                background={palette.panel}
-                clipShape={{ type: "rect", cornerRadius: RADII.compactInput }}
-              />
-            </HStack>
+            <Spacer />
             <Button
-              title="保存计划"
-              action={async () => {
-                const name = editingRoutine.name.trim() || "新训练计划"
-                const totalWeeks = Math.max(1, parseInt(editingRoutine.totalWeeks, 10) || 4)
-                const daysPerWeek = Math.max(1, parseInt(editingRoutine.daysPerWeek, 10) || 4)
-                const saved = await repo.saveRoutine({
-                  id: editingRoutine.id,
-                  name,
-                  totalWeeks,
-                  daysPerWeek,
-                })
-                setEditingRoutine(null)
-                await onChanged()
-                setSelectedRoutine(saved)
+              action={() => {
+                HapticFeedback.selection()
+                void openPlanEditor()
               }}
-              buttonStyle="borderedProminent"
-              frame={{ maxWidth: "infinity", minHeight: 44 }}
-            />
-          </YoursGlassCard>
-        ) : null}
+              buttonStyle="plain"
+            >
+              <Text font={15} fontWeight="bold" foregroundStyle={palette.accent}>
+                {t(locale, "planCreate")}
+              </Text>
+            </Button>
+          </HStack>
 
-        {visibleRoutines.length === 0 ? (
-          <YoursGlassCard palette={palette}>
-            <Text font="body" foregroundStyle={palette.muted}>
-              {filter === "archived" ? "暂无已归档计划" : "还没有训练计划，点击右上角创建一个吧。"}
-            </Text>
-          </YoursGlassCard>
-        ) : (
-          visibleRoutines.map((routine) => {
-            const summary = t(locale, "planSummary", {
-              weeks: routine.totalWeeks,
-              days: routine.daysPerWeek,
-            })
-            return (
-              <YoursGlassCard key={routine.id} palette={palette}>
-                <HStack>
-                  <Button action={() => setSelectedRoutine(routine)} buttonStyle="plain">
-                    <HStack frame={{ maxWidth: "infinity" }} background="#00000001">
-                      <VStack alignment="leading" spacing={2}>
-                        <Text font="headline" fontWeight="bold" foregroundStyle={palette.fg}>
-                          {routine.name}
-                        </Text>
-                        <Text font="caption" foregroundStyle={palette.muted}>
-                          {routine.scheduledDays
-                            ? t(locale, "planScheduledDays", { summary, count: routine.scheduledDays })
-                            : summary}
-                        </Text>
-                      </VStack>
-                      <Spacer />
-                    </HStack>
-                  </Button>
-                  <Menu label={<Image systemName="ellipsis" foregroundStyle={palette.fg} />}>
-                    <Button
-                      title={routine.archived ? "恢复" : "归档"}
-                      action={async () => {
+          {/* Segmented filter */}
+          <VStack padding={{ bottom: 16 }} frame={{ maxWidth: "infinity" }}>
+            <YoursGlassTabs
+              options={[
+                { value: "active", label: t(locale, "planActive") },
+                { value: "archived", label: t(locale, "planArchived") },
+              ]}
+              selected={filter}
+              onSelect={(v) => setFilter(v)}
+            />
+          </VStack>
+
+          {errorText ? (
+            <VStack padding={{ bottom: 14 }} frame={{ maxWidth: "infinity" }}>
+              <VStack
+                alignment="leading"
+                padding={14}
+                frame={{ maxWidth: "infinity", alignment: "leading" }}
+                background={palette.dangerSoft}
+                clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
+                overlay={<CardBorderOverlay radius={16} color={palette.border} />}
+              >
+                <Text font={13} foregroundStyle={palette.danger}>
+                  {errorText}
+                </Text>
+              </VStack>
+            </VStack>
+          ) : null}
+
+          {visibleRoutines.length === 0 ? (
+            <VStack
+              spacing={10}
+              padding={18}
+              frame={{ maxWidth: "infinity" }}
+              background={palette.panel}
+              clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
+              overlay={<CardBorderOverlay radius={24} color={palette.border} />}
+            >
+              <ZStack
+                frame={{ width: 42, height: 42 }}
+                background={softMutedBg(palette)}
+                clipShape={{ type: "rect", cornerRadius: 14, style: "continuous" }}
+              >
+                <Image systemName="calendar" font={19} foregroundStyle={palette.muted} />
+              </ZStack>
+              <Text font={14} foregroundStyle={palette.muted}>
+                {filter === "archived" ? t(locale, "planNoArchived") : t(locale, "planNoActive")}
+              </Text>
+              {filter === "active" ? (
+                <Button
+                  action={() => void openPlanEditor()}
+                  buttonStyle="plain"
+                  padding={{ top: 4 }}
+                >
+                  <Text font={15} fontWeight="bold" foregroundStyle={palette.accent}>
+                    {t(locale, "planCreate")}
+                  </Text>
+                </Button>
+              ) : null}
+            </VStack>
+          ) : (
+            <VStack spacing={12} frame={{ maxWidth: "infinity" }}>
+              {visibleRoutines.map((routine) => {
+                const summary = t(locale, "planSummary", {
+                  weeks: routine.totalWeeks,
+                  days: routine.daysPerWeek,
+                })
+                const subtitle =
+                  routine.scheduledDays > 0
+                    ? t(locale, "planScheduledDays", { summary, count: routine.scheduledDays })
+                    : summary
+                return (
+                  <SwipeActionsPlanCard
+                    key={routine.id}
+                    routine={routine}
+                    subtitle={subtitle}
+                    palette={palette}
+                    locale={locale}
+                    onOpen={() => setSelectedRoutine(routine)}
+                    onEdit={() => void openPlanEditor(routine)}
+                    onToggleArchive={async () => {
+                      try {
                         await repo.setRoutineArchived(routine.id, !routine.archived)
                         await onChanged()
-                      }}
-                      buttonStyle="bordered"
-                    />
-                    <Button
-                      title="编辑"
-                      action={() =>
-                        setEditingRoutine({
-                          id: routine.id,
-                          name: routine.name,
-                          totalWeeks: String(routine.totalWeeks),
-                          daysPerWeek: String(routine.daysPerWeek),
-                        })
+                      } catch (err) {
+                        setErrorText(
+                          t(locale, "planLocalSaveFailed", {
+                            error: err instanceof Error ? err.message : String(err),
+                          }),
+                        )
                       }
-                      buttonStyle="bordered"
-                    />
-                  </Menu>
-                </HStack>
-              </YoursGlassCard>
-            )
-          })
-        )}
-      </VStack>
-    </ScrollView>
+                    }}
+                    onRequestDelete={() => setPendingDelete(routine)}
+                  />
+                )
+              })}
+            </VStack>
+          )}
+        </VStack>
+      </ScrollView>
+
+      {/* Delete confirmation dialog */}
+      {pendingDelete ? (
+        <ZStack
+          frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+          background={modalScrimBg(palette)}
+          onTapGesture={() => setPendingDelete(null)}
+        >
+          <VStack
+            alignment="leading"
+            spacing={14}
+            padding={22}
+            frame={{ maxWidth: 340, alignment: "leading" }}
+            background={palette.elevated}
+            clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
+            overlay={<CardBorderOverlay radius={24} color={palette.border} />}
+            shadow={{ color: "rgba(0,0,0,0.22)", radius: 24, y: 12 }}
+            onTapGesture={() => {}}
+          >
+            <Text font={19} fontWeight="heavy" foregroundStyle={palette.fg}>
+              {t(locale, "planDeleteTitle")}
+            </Text>
+            <Text font={14} foregroundStyle={palette.muted}>
+              {t(locale, "planDeleteMessage", { name: pendingDelete.name })}
+            </Text>
+            <HStack spacing={12} frame={{ maxWidth: "infinity" }} padding={{ top: 4 }}>
+              <Spacer />
+              <Button action={() => setPendingDelete(null)} buttonStyle="plain">
+                <Text
+                  font={15}
+                  fontWeight="semibold"
+                  foregroundStyle={palette.muted}
+                  padding={{ horizontal: 12, vertical: 8 }}
+                >
+                  {t(locale, "commonCancel")}
+                </Text>
+              </Button>
+              <Button
+                action={async () => {
+                  const target = pendingDelete
+                  setPendingDelete(null)
+                  try {
+                    await repo.deleteRoutine(target.id)
+                    await onChanged()
+                  } catch (err) {
+                    setErrorText(
+                      t(locale, "planLocalSaveFailed", {
+                        error: err instanceof Error ? err.message : String(err),
+                      }),
+                    )
+                  }
+                }}
+                buttonStyle="plain"
+              >
+                <Text
+                  font={15}
+                  fontWeight="bold"
+                  foregroundStyle={palette.danger}
+                  padding={{ horizontal: 12, vertical: 8 }}
+                >
+                  {t(locale, "commonDelete")}
+                </Text>
+              </Button>
+            </HStack>
+          </VStack>
+        </ZStack>
+      ) : null}
+    </ZStack>
   )
 }
 
@@ -240,239 +651,813 @@ function PlanDetailView({
   onChanged: () => Promise<void>
 }) {
   const [days, setDays] = useState<TrainingDay[]>([])
-  const [loadedId, setLoadedId] = useState<number | null>(null)
-  const [expandedWeeks, setExpandedWeeks] = useState<number[]>([1])
+  const [collapsedWeeks, setCollapsedWeeks] = useState<number[]>(() => loadFoldedWeeks(routine))
   const [editingDay, setEditingDay] = useState<{
     week: number
     day: number
     existing?: TrainingDay
   } | null>(null)
-  const [pendingArchivedStartDayId, setPendingArchivedStartDayId] = useState<number | null>(null)
-
-  if (loadedId !== routine.id) {
-    setLoadedId(routine.id)
-    void repo.listDaysForRoutine(routine.id).then(setDays)
-  }
+  const [pendingArchivedDay, setPendingArchivedDay] = useState<TrainingDay | null>(null)
+  const [errorText, setErrorText] = useState<string | null>(null)
 
   async function refreshDays() {
-    setDays(await repo.listDaysForRoutine(routine.id))
-    await onChanged()
+    const list = await repo.listDaysForRoutine(routine.id)
+    setDays(list)
+  }
+
+  useEffect(() => {
+    setCollapsedWeeks(loadFoldedWeeks(routine))
+    void refreshDays()
+  }, [routine.id])
+
+  function toggleWeekFold(week: number) {
+    HapticFeedback.selection()
+    setCollapsedWeeks((prev) => {
+      const nextCollapsed = !prev.includes(week)
+      saveFoldedWeek(routine, week, nextCollapsed)
+      return nextCollapsed ? [...prev, week] : prev.filter((w) => w !== week)
+    })
   }
 
   if (editingDay) {
     return (
       <DayEditView
-        routineId={routine.id}
         week={editingDay.week}
         day={editingDay.day}
-        existing={editingDay.existing}
-        repo={repo}
+        initialName={editingDay.existing?.name || `D${editingDay.day}`}
+        initialActions={editingDay.existing?.actions ?? []}
         exercises={exercises}
         locale={locale}
         palette={palette}
         onCancel={() => setEditingDay(null)}
-        onSaved={async () => {
-          setEditingDay(null)
-          await refreshDays()
+        onSave={async (dayName, dayActions) => {
+          try {
+            await repo.saveTrainingDay(
+              routine.id,
+              editingDay.week,
+              editingDay.day,
+              dayName,
+              dayActions,
+            )
+            setEditingDay(null)
+            setErrorText(null)
+            await refreshDays()
+            await onChanged()
+          } catch (err) {
+            setErrorText(
+              t(locale, "planLocalSaveFailed", {
+                error: err instanceof Error ? err.message : String(err),
+              }),
+            )
+          }
         }}
       />
     )
   }
 
+  const scheduledDays = days.filter((d) => d.actions.length > 0).length
+  const summary = t(locale, "planSummary", {
+    weeks: routine.totalWeeks,
+    days: routine.daysPerWeek,
+  })
   const weeks = Array.from({ length: routine.totalWeeks }, (_, i) => i + 1)
 
   return (
-    <ScrollView>
+    <ZStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }} background={palette.bg}>
       <VStack
-        alignment="leading"
-        spacing={LAYOUT.componentGap}
-        padding={{ horizontal: LAYOUT.pageInset, top: 12, bottom: 110 }}
+        spacing={0}
+        frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+        background={palette.bg}
       >
-        <HStack>
-          <Button title={uiText(locale, "‹ 计划", "‹ Plans", "‹ プラン")} action={onBack} />
+        {/* Top bar matching YoursPageScaffold(title: planDaySelection) */}
+        <HStack
+          padding={{ horizontal: LAYOUT.pageInset, vertical: 12 }}
+          frame={{ maxWidth: "infinity" }}
+          background={palette.bg}
+        >
+          <Button action={onBack} buttonStyle="plain">
+            <ZStack frame={{ width: 28, height: 28, alignment: "leading" }}>
+              <Image
+                systemName="chevron.left"
+                font={18}
+                fontWeight="semibold"
+                foregroundStyle={palette.fg}
+              />
+            </ZStack>
+          </Button>
           <Spacer />
-          <Text font="headline" fontWeight="semibold" foregroundStyle={palette.fg}>
-            {routine.name}
+          <Text font={17} fontWeight="bold" foregroundStyle={palette.fg}>
+            {t(locale, "planDaySelection")}
           </Text>
           <Spacer />
-          <Text font="caption" foregroundStyle={palette.muted}>
-            {`${routine.totalWeeks}W`}
-          </Text>
+          <ZStack frame={{ width: 28, height: 28 }} />
         </HStack>
 
-        {pendingArchivedStartDayId != null ? (
-          <YoursGlassCard palette={palette}>
-            <Text font="subheadline" fontWeight="semibold" foregroundStyle={palette.fg}>
-              {uiText(
-                locale,
-                "该计划已归档，是否恢复并开练？",
-                "This plan is archived. Restore and start workout?",
-                "このプランはアーカイブ済みです。復元して開始しますか？",
-              )}
+        <ScrollView tint={palette.accent} background={palette.bg}>
+          <VStack
+            alignment="leading"
+            spacing={0}
+            padding={{
+              horizontal: LAYOUT.pageInset,
+              top: 12,
+              bottom: 28,
+            }}
+          >
+            {/* Summary card */}
+            <VStack
+              alignment="leading"
+              spacing={6}
+              padding={18}
+              frame={{ maxWidth: "infinity", alignment: "leading" }}
+              background={palette.surface}
+              clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
+              overlay={<CardBorderOverlay radius={24} color={palette.border} />}
+            >
+              <Text font={24} fontWeight="heavy" foregroundStyle={palette.fg}>
+                {routine.name}
+              </Text>
+              <Text font={14} foregroundStyle={palette.muted}>
+                {t(locale, "planScheduledDays", { summary, count: scheduledDays })}
+              </Text>
+            </VStack>
+
+            {errorText ? (
+              <VStack
+                alignment="leading"
+                padding={{ horizontal: 14, vertical: 10 }}
+                frame={{ maxWidth: "infinity", alignment: "leading" }}
+                background={palette.dangerSoft}
+                clipShape={{ type: "rect", cornerRadius: 14, style: "continuous" }}
+              >
+                <Text font={13} foregroundStyle={palette.danger}>
+                  {errorText}
+                </Text>
+              </VStack>
+            ) : null}
+
+            {/* Week accordion cards */}
+            <VStack spacing={12} padding={{ top: 14 }} frame={{ maxWidth: "infinity" }}>
+              {weeks.map((week) => {
+                const isCompleted = routine.completedWeeks.includes(week)
+                const isCollapsed = collapsedWeeks.includes(week)
+                return (
+                  <VStack
+                    key={week}
+                    alignment="leading"
+                    spacing={0}
+                    padding={14}
+                    frame={{ maxWidth: "infinity", alignment: "leading" }}
+                    background={palette.surface}
+                    clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
+                    overlay={<CardBorderOverlay radius={24} color={palette.border} />}
+                  >
+                    {/* Week Header */}
+                    <HStack
+                      spacing={6}
+                      padding={{ vertical: 2 }}
+                      frame={{ maxWidth: "infinity" }}
+                      onTapGesture={() => toggleWeekFold(week)}
+                    >
+                      <Text font={17} fontWeight="heavy" foregroundStyle={palette.fg}>
+                        {t(locale, "planWeek", { week })}
+                      </Text>
+                      <Spacer />
+                      <Button
+                        action={async () => {
+                          HapticFeedback.selection()
+                          try {
+                            await repo.toggleRoutineWeekCompleted(routine.id, week)
+                            await onChanged()
+                          } catch (err) {
+                            setErrorText(
+                              t(locale, "planLocalSaveFailed", {
+                                error: err instanceof Error ? err.message : String(err),
+                              }),
+                            )
+                          }
+                        }}
+                        buttonStyle="plain"
+                      >
+                        <ZStack frame={{ width: 36, height: 36 }}>
+                          <Image
+                            systemName={isCompleted ? "checkmark.circle.fill" : "circle"}
+                            font={21}
+                            foregroundStyle={isCompleted ? palette.success : palette.muted}
+                          />
+                        </ZStack>
+                      </Button>
+                      <Image
+                        systemName={isCollapsed ? "chevron.down" : "chevron.up"}
+                        font={14}
+                        fontWeight="semibold"
+                        foregroundStyle={palette.muted}
+                      />
+                    </HStack>
+
+                    {/* Day tiles */}
+                    {!isCollapsed ? (
+                      <VStack spacing={8} padding={{ top: 10 }} frame={{ maxWidth: "infinity" }}>
+                        {Array.from({ length: routine.daysPerWeek }, (_, di) => di + 1).map(
+                          (dayNum) => {
+                            const found = days.find((d) => d.week === week && d.day === dayNum)
+                            const hasActions = Boolean(found && found.actions.length > 0)
+                            const dayTitle = found?.name || `D${dayNum}`
+                            const preview = hasActions
+                              ? found!.actions
+                                  .slice(0, 3)
+                                  .map((a) => exerciseLabel(a.exerciseName, locale))
+                                  .join(" · ")
+                              : t(locale, "planNoActions")
+
+                            return (
+                              <HStack
+                                key={`${week}-${dayNum}`}
+                                alignment="center"
+                                spacing={12}
+                                padding={14}
+                                frame={{ maxWidth: "infinity", alignment: "leading" }}
+                                background={palette.panel}
+                                clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}
+                                overlay={<CardBorderOverlay radius={18} color={palette.border} />}
+                              >
+                                <HStack
+                                  alignment="center"
+                                  spacing={12}
+                                  frame={{ maxWidth: "infinity", alignment: "leading" }}
+                                  onTapGesture={() =>
+                                    setEditingDay({ week, day: dayNum, existing: found })
+                                  }
+                                >
+                                  {/* D# badge */}
+                                  <ZStack
+                                    frame={{ width: 44, height: 44 }}
+                                    background={
+                                      hasActions ? softAccentBg(palette) : softMutedBg(palette)
+                                    }
+                                    clipShape={{
+                                      type: "rect",
+                                      cornerRadius: 14,
+                                      style: "continuous",
+                                    }}
+                                  >
+                                    <Text
+                                      font={14}
+                                      fontWeight="heavy"
+                                      foregroundStyle={hasActions ? palette.accent : palette.muted}
+                                    >
+                                      {`D${dayNum}`}
+                                    </Text>
+                                  </ZStack>
+
+                                  <VStack
+                                    alignment="leading"
+                                    spacing={3}
+                                    frame={{ maxWidth: "infinity", alignment: "leading" }}
+                                  >
+                                    <Text
+                                      font={16}
+                                      fontWeight="heavy"
+                                      lineLimit={1}
+                                      foregroundStyle={palette.fg}
+                                    >
+                                      {dayTitle}
+                                    </Text>
+                                    <Text
+                                      font={13}
+                                      lineLimit={1}
+                                      foregroundStyle={palette.muted}
+                                    >
+                                      {preview}
+                                    </Text>
+                                  </VStack>
+                                </HStack>
+
+                                {hasActions ? (
+                                  <Button
+                                    action={async () => {
+                                      HapticFeedback.lightImpact()
+                                      if (routine.archived) {
+                                        setPendingArchivedDay(found!)
+                                        return
+                                      }
+                                      await onStartDay(routine.id, found!.id)
+                                    }}
+                                    buttonStyle="plain"
+                                  >
+                                    <ZStack frame={{ width: 44, height: 44 }}>
+                                      <Circle fill={palette.accent} frame={{ width: 32, height: 32 }} />
+                                      <Image
+                                        systemName="play.fill"
+                                        font={13}
+                                        foregroundStyle="#FFFFFF"
+                                        offset={{ x: 1, y: 0 }}
+                                      />
+                                    </ZStack>
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    action={() =>
+                                      setEditingDay({ week, day: dayNum, existing: found })
+                                    }
+                                    buttonStyle="plain"
+                                  >
+                                    <ZStack frame={{ width: 44, height: 44 }}>
+                                      <Image
+                                        systemName="plus.circle"
+                                        font={24}
+                                        foregroundStyle={palette.muted}
+                                      />
+                                    </ZStack>
+                                  </Button>
+                                )}
+                              </HStack>
+                            )
+                          },
+                        )}
+                      </VStack>
+                    ) : null}
+                  </VStack>
+                )
+              })}
+            </VStack>
+          </VStack>
+        </ScrollView>
+      </VStack>
+
+      {/* Restore archived plan dialog */}
+      {pendingArchivedDay ? (
+        <ZStack
+          frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+          background={modalScrimBg(palette)}
+          onTapGesture={() => setPendingArchivedDay(null)}
+        >
+          <VStack
+            alignment="leading"
+            spacing={14}
+            padding={22}
+            frame={{ maxWidth: 340, alignment: "leading" }}
+            background={palette.elevated}
+            clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
+            overlay={<CardBorderOverlay radius={24} color={palette.border} />}
+            shadow={{ color: "rgba(0,0,0,0.22)", radius: 24, y: 12 }}
+            onTapGesture={() => {}}
+          >
+            <Text font={19} fontWeight="heavy" foregroundStyle={palette.fg}>
+              {t(locale, "planRestoreArchivedTitle")}
             </Text>
-            <HStack spacing={8}>
+            <Text font={14} foregroundStyle={palette.muted}>
+              {t(locale, "planRestoreArchivedMessage")}
+            </Text>
+            <HStack spacing={12} frame={{ maxWidth: "infinity" }} padding={{ top: 4 }}>
+              <Spacer />
+              <Button action={() => setPendingArchivedDay(null)} buttonStyle="plain">
+                <Text
+                  font={15}
+                  fontWeight="semibold"
+                  foregroundStyle={palette.muted}
+                  padding={{ horizontal: 12, vertical: 8 }}
+                >
+                  {t(locale, "commonCancel")}
+                </Text>
+              </Button>
               <Button
-                title={uiText(locale, "恢复并开练", "Restore & Start", "復元して開始")}
                 action={async () => {
-                  const targetDayId = pendingArchivedStartDayId
-                  setPendingArchivedStartDayId(null)
+                  const target = pendingArchivedDay
+                  setPendingArchivedDay(null)
                   await repo.setRoutineArchived(routine.id, false)
                   await onChanged()
-                  await onStartDay(routine.id, targetDayId)
+                  await onStartDay(routine.id, target.id)
                 }}
-                buttonStyle="borderedProminent"
-              />
-              <Button
-                title={uiText(locale, "取消", "Cancel", "キャンセル")}
-                action={() => setPendingArchivedStartDayId(null)}
-                buttonStyle="bordered"
-              />
+                buttonStyle="plain"
+              >
+                <Text
+                  font={15}
+                  fontWeight="bold"
+                  foregroundStyle={palette.accent}
+                  padding={{ horizontal: 12, vertical: 8 }}
+                >
+                  {t(locale, "planRestoreActive")}
+                </Text>
+              </Button>
             </HStack>
-          </YoursGlassCard>
-        ) : null}
-
-        {weeks.map((week) => {
-          const isCompleted = routine.completedWeeks.includes(week)
-          const isExpanded = expandedWeeks.includes(week)
-          return (
-            <DisclosureGroup
-              key={week}
-              title={`第 ${week} 周 ${isCompleted ? "✓" : ""}`}
-              isExpanded={isExpanded}
-              onChanged={() =>
-                setExpandedWeeks((prev) =>
-                  prev.includes(week) ? prev.filter((w) => w !== week) : [...prev, week],
-                )
-              }
-            >
-              <VStack alignment="leading" spacing={8} padding={{ top: 6 }}>
-                <Button
-                  title={isCompleted ? "撤销本周完成" : "标记本周完成"}
-                  action={async () => {
-                    await repo.toggleRoutineWeekCompleted(routine.id, week)
-                    await onChanged()
-                  }}
-                  buttonStyle="bordered"
-                />
-
-                {Array.from({ length: routine.daysPerWeek }, (_, di) => di + 1).map((dayNum) => {
-                  const found = days.find((d) => d.week === week && d.day === dayNum)
-                  const preview = found
-                    ? found.actions
-                        .slice(0, 3)
-                        .map((a) => exerciseLabel(a.exerciseName, locale))
-                        .join(" · ")
-                    : "点击编排动作"
-                  return (
-                    <HStack
-                      key={`${week}-${dayNum}`}
-                      padding={12}
-                      frame={{ maxWidth: "infinity", alignment: "leading" }}
-                      background={palette.surface}
-                      clipShape={{ type: "rect", cornerRadius: RADII.input }}
-                    >
-                      <Button
-                        action={() => setEditingDay({ week, day: dayNum, existing: found })}
-                        buttonStyle="plain"
-                        frame={{ maxWidth: "infinity", alignment: "leading" }}
-                      >
-                        <VStack alignment="leading" spacing={2}>
-                          <Text font="body" fontWeight="semibold" foregroundStyle={palette.fg}>
-                            {found?.name || `第 ${dayNum} 天`}
-                          </Text>
-                          <Text font="caption" foregroundStyle={palette.muted} lineLimit={1}>
-                            {preview || "空训练日"}
-                          </Text>
-                        </VStack>
-                      </Button>
-                      {found && found.actions.length > 0 ? (
-                        <Button
-                          title={uiText(locale, "开练", "Start", "開始")}
-                          action={async () => {
-                            if (routine.archived) {
-                              setPendingArchivedStartDayId(found.id)
-                              return
-                            }
-                            await onStartDay(routine.id, found.id)
-                          }}
-                          buttonStyle="borderedProminent"
-                        />
-                      ) : null}
-                    </HStack>
-                  )
-                })}
-              </VStack>
-            </DisclosureGroup>
-          )
-        })}
-
-        <YoursHoldButton
-          title="按住删除计划（保留历史）"
-          onConfirm={async () => {
-            await repo.deleteRoutine(routine.id)
-            await onChanged()
-            onBack()
-          }}
-          palette={palette}
-        />
-      </VStack>
-    </ScrollView>
+          </VStack>
+        </ZStack>
+      ) : null}
+    </ZStack>
   )
 }
 
-function DayEditView({
-  routineId,
-  week,
-  day,
-  existing,
-  repo,
+function PlanEditView({
+  initial,
   exercises,
   locale,
   palette,
   onCancel,
-  onSaved,
+  onSave,
 }: {
-  routineId: number
-  week: number
-  day: number
-  existing?: TrainingDay
-  repo: LocalTrainingRepository
+  initial: DraftPlanState
   exercises: CustomExercise[]
   locale: AppLocale
   palette: YoursPalette
   onCancel: () => void
-  onSaved: () => Promise<void>
+  onSave: (draft: DraftPlanState) => Promise<void>
 }) {
-  const [name, setName] = useState(existing?.name || `W${week}D${day}`)
+  const [name, setName] = useState(initial.name)
+  const [weeksText, setWeeksText] = useState(String(initial.totalWeeks))
+  const [daysText, setDaysText] = useState(String(initial.daysPerWeek))
+  const [totalWeeks, setTotalWeeks] = useState(initial.totalWeeks)
+  const [daysPerWeek, setDaysPerWeek] = useState(initial.daysPerWeek)
+  const [days, setDays] = useState<Record<string, DraftDayEntry>>(initial.days)
+  const [expandedWeeks, setExpandedWeeks] = useState<number[]>(() =>
+    Array.from({ length: initial.totalWeeks }, (_, i) => i + 1),
+  )
+  const [editingDay, setEditingDay] = useState<{ week: number; day: number } | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  if (editingDay) {
+    const k = dayMapKey(editingDay.week, editingDay.day)
+    const existing = days[k]
+    return (
+      <DayEditView
+        week={editingDay.week}
+        day={editingDay.day}
+        initialName={existing?.name || `D${editingDay.day}`}
+        initialActions={existing?.actions ?? []}
+        exercises={exercises}
+        locale={locale}
+        palette={palette}
+        onCancel={() => setEditingDay(null)}
+        onSave={async (dayName, dayActions) => {
+          setDays((prev) => ({
+            ...prev,
+            [k]: {
+              week: editingDay.week,
+              day: editingDay.day,
+              name: dayName,
+              actions: dayActions,
+            },
+          }))
+          setEditingDay(null)
+        }}
+      />
+    )
+  }
+
+  return (
+    <VStack
+      spacing={0}
+      frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+      background={palette.bg}
+    >
+      {/* Modal header matching YoursPageScaffold(isModal: true) */}
+      <HStack
+        padding={{ horizontal: LAYOUT.pageInset, vertical: 12 }}
+        frame={{ maxWidth: "infinity" }}
+        background={palette.bg}
+      >
+        <Button action={onCancel} buttonStyle="plain">
+          <ZStack frame={{ width: 32, height: 32, alignment: "leading" }}>
+            <Image
+              systemName="xmark"
+              font={17}
+              fontWeight="semibold"
+              foregroundStyle={palette.fg}
+            />
+          </ZStack>
+        </Button>
+        <Spacer />
+        <Text font={17} fontWeight="bold" foregroundStyle={palette.fg}>
+          {t(locale, "planEditTitle")}
+        </Text>
+        <Spacer />
+        <Button
+          disabled={saving}
+          action={async () => {
+            if (saving) return
+            setSaving(true)
+            try {
+              await onSave({
+                ...initial,
+                name,
+                totalWeeks,
+                daysPerWeek,
+                days,
+              })
+            } finally {
+              setSaving(false)
+            }
+          }}
+          buttonStyle="plain"
+        >
+          <Text font={15} fontWeight="bold" foregroundStyle={saving ? palette.muted : palette.accent}>
+            {t(locale, "commonSave")}
+          </Text>
+        </Button>
+      </HStack>
+
+      <ScrollView tint={palette.accent} background={palette.bg}>
+        <VStack
+          alignment="leading"
+          spacing={14}
+          padding={{
+            horizontal: LAYOUT.pageInset,
+            top: 8,
+            bottom: 28,
+          }}
+        >
+          {/* Plan Name field */}
+          <VStack
+            alignment="leading"
+            spacing={6}
+            frame={{ maxWidth: "infinity", alignment: "leading" }}
+          >
+            <Text font={12} fontWeight="bold" foregroundStyle={palette.muted}>
+              {t(locale, "planName")}
+            </Text>
+            <TextField
+              title={t(locale, "planName")}
+              prompt={t(locale, "planNewName")}
+              value={name}
+              onChanged={setName}
+              font={15}
+              foregroundStyle={palette.fg}
+              padding={{ horizontal: 14, vertical: 12 }}
+              background={palette.surface}
+              clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
+              overlay={<CardBorderOverlay radius={16} color={palette.border} />}
+            />
+          </VStack>
+
+          {/* 2-column Cycle & Days per week */}
+          <HStack spacing={12} frame={{ maxWidth: "infinity" }}>
+            <VStack
+              alignment="leading"
+              spacing={6}
+              frame={{ maxWidth: "infinity", alignment: "leading" }}
+            >
+              <Text font={12} fontWeight="bold" foregroundStyle={palette.muted}>
+                {t(locale, "planCycle")}
+              </Text>
+              <HStack
+                spacing={6}
+                padding={{ horizontal: 14, vertical: 11 }}
+                frame={{ maxWidth: "infinity" }}
+                background={palette.surface}
+                clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
+                overlay={<CardBorderOverlay radius={16} color={palette.border} />}
+              >
+                <TextField
+                  title={t(locale, "planCycle")}
+                  prompt="4"
+                  value={weeksText}
+                  onChanged={(v) => {
+                    setWeeksText(v)
+                    const parsed = parseInt(v, 10)
+                    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 12) {
+                      setTotalWeeks(parsed)
+                      setExpandedWeeks((prev) => {
+                        const next = new Set(prev)
+                        for (let w = 1; w <= parsed; w++) {
+                          if (w > totalWeeks) next.add(w)
+                        }
+                        return [...next]
+                      })
+                    }
+                  }}
+                  keyboardType="numberPad"
+                  font={15}
+                  fontWeight="bold"
+                  monospacedDigit={true}
+                  frame={{ width: 42 }}
+                />
+                <Text font={13} foregroundStyle={palette.muted} lineLimit={1}>
+                  {t(locale, "planWeeksSuffix")}
+                </Text>
+                <Spacer />
+              </HStack>
+            </VStack>
+
+            <VStack
+              alignment="leading"
+              spacing={6}
+              frame={{ maxWidth: "infinity", alignment: "leading" }}
+            >
+              <Text font={12} fontWeight="bold" foregroundStyle={palette.muted}>
+                {t(locale, "planDaysPerWeek")}
+              </Text>
+              <HStack
+                spacing={6}
+                padding={{ horizontal: 14, vertical: 11 }}
+                frame={{ maxWidth: "infinity" }}
+                background={palette.surface}
+                clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
+                overlay={<CardBorderOverlay radius={16} color={palette.border} />}
+              >
+                <TextField
+                  title={t(locale, "planDaysPerWeek")}
+                  prompt="4"
+                  value={daysText}
+                  onChanged={(v) => {
+                    setDaysText(v)
+                    const parsed = parseInt(v, 10)
+                    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 7) {
+                      setDaysPerWeek(parsed)
+                    }
+                  }}
+                  keyboardType="numberPad"
+                  font={15}
+                  fontWeight="bold"
+                  monospacedDigit={true}
+                  frame={{ width: 42 }}
+                />
+                <Text font={13} foregroundStyle={palette.muted} lineLimit={1}>
+                  {t(locale, "planDaysSuffix")}
+                </Text>
+                <Spacer />
+              </HStack>
+            </VStack>
+          </HStack>
+
+          {/* Section header */}
+          <Text
+            font={12}
+            fontWeight="heavy"
+            foregroundStyle={palette.muted}
+            padding={{ top: 6 }}
+          >
+            {t(locale, "planArrangement")}
+          </Text>
+
+          {/* Editable Week Blocks with 2-column grid */}
+          {Array.from({ length: totalWeeks }, (_, wi) => wi + 1).map((week) => {
+            const expanded = expandedWeeks.includes(week)
+            return (
+              <VStack
+                key={week}
+                alignment="leading"
+                spacing={0}
+                frame={{ maxWidth: "infinity", alignment: "leading" }}
+                background={palette.panel}
+                clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
+                overlay={<CardBorderOverlay radius={24} color={palette.border} />}
+              >
+                <HStack
+                  spacing={8}
+                  padding={14}
+                  frame={{ maxWidth: "infinity" }}
+                  onTapGesture={() =>
+                    setExpandedWeeks((prev) =>
+                      prev.includes(week) ? prev.filter((w) => w !== week) : [...prev, week],
+                    )
+                  }
+                >
+                  <Text font={16} fontWeight="heavy" foregroundStyle={palette.fg}>
+                    {t(locale, "planWeek", { week })}
+                  </Text>
+                  <Spacer />
+                  <Text font={12} fontWeight="bold" foregroundStyle={palette.muted}>
+                    {`D1–D${daysPerWeek}`}
+                  </Text>
+                  <Image
+                    systemName={expanded ? "chevron.up" : "chevron.down"}
+                    font={14}
+                    fontWeight="semibold"
+                    foregroundStyle={palette.muted}
+                  />
+                </HStack>
+
+                {expanded ? (
+                  <VStack spacing={0} frame={{ maxWidth: "infinity" }}>
+                    <RoundedRectangle
+                      cornerRadius={0}
+                      fill={palette.border}
+                      frame={{ maxWidth: "infinity", height: 1 }}
+                    />
+                    <LazyVGrid
+                      columns={EDIT_GRID_COLUMNS}
+                      spacing={10}
+                      padding={12}
+                      frame={{ maxWidth: "infinity" }}
+                    >
+                      {Array.from({ length: daysPerWeek }, (_, di) => di + 1).map((dayNum) => {
+                        const td = days[dayMapKey(week, dayNum)]
+                        const preview =
+                          td && td.actions.length > 0
+                            ? td.actions
+                                .slice(0, 2)
+                                .map((a) => exerciseLabel(a.exerciseName, locale))
+                                .join("、")
+                            : "—"
+                        return (
+                          <VStack
+                            key={`${week}-${dayNum}`}
+                            alignment="leading"
+                            spacing={3}
+                            padding={12}
+                            frame={{ maxWidth: "infinity", minHeight: 82, alignment: "topLeading" }}
+                            background={palette.surface}
+                            clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}
+                            overlay={<CardBorderOverlay radius={18} color={palette.border} />}
+                            onTapGesture={() => setEditingDay({ week, day: dayNum })}
+                          >
+                            <Text font={12} fontWeight="heavy" foregroundStyle={palette.accent}>
+                              {`D${dayNum}`}
+                            </Text>
+                            <Text
+                              font={14}
+                              fontWeight="bold"
+                              lineLimit={2}
+                              foregroundStyle={palette.fg}
+                            >
+                              {td?.name || `D${dayNum}`}
+                            </Text>
+                            <Text font={12} lineLimit={2} foregroundStyle={palette.muted}>
+                              {preview}
+                            </Text>
+                          </VStack>
+                        )
+                      })}
+                    </LazyVGrid>
+                  </VStack>
+                ) : null}
+              </VStack>
+            )
+          })}
+        </VStack>
+      </ScrollView>
+    </VStack>
+  )
+}
+
+function DayEditView({
+  week,
+  day,
+  initialName,
+  initialActions,
+  exercises,
+  locale,
+  palette,
+  onCancel,
+  onSave,
+}: {
+  week: number
+  day: number
+  initialName: string
+  initialActions: TrainingAction[]
+  exercises: CustomExercise[]
+  locale: AppLocale
+  palette: YoursPalette
+  onCancel: () => void
+  onSave: (name: string, actions: TrainingAction[]) => Promise<void>
+}) {
+  const [name, setName] = useState(initialName)
   const [actions, setActions] = useState<TrainingAction[]>(
-    existing?.actions ? [...existing.actions] : [],
+    initialActions.map((a) => ({ ...a })),
   )
   const [picking, setPicking] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   if (picking) {
     return (
       <ExercisePickerView
-        title="添加训练动作"
+        title={t(locale, "planAddExercise")}
         exercises={exercises}
         locale={locale}
         palette={palette}
+        allowMultiple={true}
+        selectedNames={actions.map((a) => a.exerciseName)}
         onCancel={() => setPicking(false)}
-        onPick={(ex) => {
-          setActions((prev) => [
-            ...prev,
-            {
-              exerciseName: ex.chineseName || ex.englishName,
-              exerciseId: ex.id,
-              exerciseSyncId: ex.syncId,
-              targetSets: 3,
-              targetReps: 10,
-              targetWeight: 0,
-              restSeconds: 90,
-              recordMode: "standard",
-              note: "",
-            },
-          ])
-          setPicking(false)
+        onToggle={(ex) => {
+          const name = ex.chineseName || ex.englishName
+          setActions((prev) => {
+            const exists = prev.some(
+              (a) =>
+                a.exerciseName === name ||
+                (ex.englishName && a.exerciseName === ex.englishName)
+            )
+            if (exists) {
+              return prev.filter(
+                (a) =>
+                  a.exerciseName !== name &&
+                  (!ex.englishName || a.exerciseName !== ex.englishName)
+              )
+            }
+            return [
+              ...prev,
+              {
+                exerciseName: name,
+                exerciseId: ex.id,
+                exerciseSyncId: ex.syncId,
+                targetSets: 3,
+                targetReps: 10,
+                targetWeight: null,
+                targetDurationSeconds: null,
+                restSeconds: 90,
+                recordMode: "standard",
+                note: "",
+              },
+            ]
+          })
         }}
       />
     )
@@ -483,152 +1468,380 @@ function DayEditView({
   }
 
   return (
-    <ScrollView>
-      <VStack
-        alignment="leading"
-        spacing={LAYOUT.componentGap}
-        padding={{ horizontal: LAYOUT.pageInset, top: 12, bottom: 110 }}
+    <VStack
+      spacing={0}
+      frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+      background={palette.bg}
+    >
+      {/* Modal Header */}
+      <HStack
+        padding={{ horizontal: LAYOUT.pageInset, vertical: 12 }}
+        frame={{ maxWidth: "infinity" }}
+        background={palette.bg}
       >
-        <HStack>
-          <Button title="取消" action={onCancel} />
-          <Spacer />
-          <Text font="headline" fontWeight="semibold" foregroundStyle={palette.fg}>
-            {`第 ${week} 周 · 第 ${day} 天`}
+        <Button action={onCancel} buttonStyle="plain">
+          <ZStack frame={{ width: 32, height: 32, alignment: "leading" }}>
+            <Image
+              systemName="xmark"
+              font={17}
+              fontWeight="semibold"
+              foregroundStyle={palette.fg}
+            />
+          </ZStack>
+        </Button>
+        <Spacer />
+        <Text font={17} fontWeight="bold" foregroundStyle={palette.fg}>
+          {t(locale, "planDayTitle", { week, day })}
+        </Text>
+        <Spacer />
+        <Button
+          disabled={saving}
+          action={async () => {
+            if (saving) return
+            setSaving(true)
+            try {
+              await onSave(name.trim() || `D${day}`, actions)
+            } finally {
+              setSaving(false)
+            }
+          }}
+          buttonStyle="plain"
+        >
+          <Text font={15} fontWeight="bold" foregroundStyle={saving ? palette.muted : palette.accent}>
+            {t(locale, "commonSave")}
           </Text>
-          <Spacer />
-          <Button
-            title="保存"
-            action={async () => {
-              await repo.saveTrainingDay(routineId, week, day, name, actions)
-              await onSaved()
-            }}
-          />
-        </HStack>
+        </Button>
+      </HStack>
 
-        <TextField
-          title="训练日名称"
-          prompt="如：胸三头 / 推力日"
-          value={name}
-          onChanged={setName}
-          padding={10}
-          background={palette.surface}
-          clipShape={{ type: "rect", cornerRadius: RADII.input }}
-        />
+      <ScrollView tint={palette.accent} background={palette.bg}>
+        <VStack
+          alignment="leading"
+          spacing={14}
+          padding={{
+            horizontal: LAYOUT.pageInset,
+            top: 8,
+            bottom: 28,
+          }}
+        >
+          {/* Day Name */}
+          <VStack
+            alignment="leading"
+            spacing={6}
+            frame={{ maxWidth: "infinity", alignment: "leading" }}
+          >
+            <Text font={12} fontWeight="bold" foregroundStyle={palette.muted}>
+              {t(locale, "planDayName")}
+            </Text>
+            <TextField
+              title={t(locale, "planDayName")}
+              prompt={`D${day}`}
+              value={name}
+              onChanged={setName}
+              font={15}
+              foregroundStyle={palette.fg}
+              padding={{ horizontal: 14, vertical: 12 }}
+              background={palette.surface}
+              clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
+              overlay={<CardBorderOverlay radius={16} color={palette.border} />}
+            />
+          </VStack>
 
-        {actions.map((action, idx) => (
-          <YoursGlassCard key={`${idx}-${action.exerciseName}`} palette={palette}>
-            <HStack>
-              <Text font="headline" fontWeight="semibold" foregroundStyle={palette.fg}>
-                {`${idx + 1}. ${exerciseLabel(action.exerciseName, locale)}`}
+          {/* YoursTonalAction: Add Exercise */}
+          <Button action={() => setPicking(true)} buttonStyle="plain" frame={{ maxWidth: "infinity" }}>
+            <HStack
+              spacing={6}
+              frame={{ maxWidth: "infinity", height: 48 }}
+              background={palette.controlOverlay}
+              clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}
+              overlay={<CardBorderOverlay radius={18} color={palette.controlOverlayBorder} />}
+            >
+              <Spacer />
+              <Image
+                systemName="plus"
+                font={16}
+                fontWeight="bold"
+                foregroundStyle={palette.accent}
+              />
+              <Text font={15} fontWeight="bold" foregroundStyle={palette.accent}>
+                {t(locale, "planAddExercise")}
               </Text>
               <Spacer />
-              <Button
-                title="↑"
-                action={() => {
-                  if (idx <= 0) return
-                  setActions((prev) => {
-                    const next = [...prev]
-                    ;[next[idx - 1], next[idx]] = [next[idx], next[idx - 1]]
-                    return next
-                  })
-                }}
-                disabled={idx <= 0}
-                buttonStyle="bordered"
-              />
-              <Button
-                title="↓"
-                action={() => {
-                  if (idx >= actions.length - 1) return
-                  setActions((prev) => {
-                    const next = [...prev]
-                    ;[next[idx], next[idx + 1]] = [next[idx + 1], next[idx]]
-                    return next
-                  })
-                }}
-                disabled={idx >= actions.length - 1}
-                buttonStyle="bordered"
-              />
-              <Button
-                title={action.recordMode === "free" ? "自由" : "标准"}
-                action={() => {
-                  const nextMode: RecordMode = action.recordMode === "free" ? "standard" : "free"
-                  updateAction(idx, {
-                    recordMode: nextMode,
-                    targetSets: nextMode === "free" ? 1 : 3,
-                    targetDurationSeconds: nextMode === "free" ? 0 : null,
-                  })
-                }}
-                buttonStyle="bordered"
-              />
-              <Button
-                title="移除"
-                action={() => setActions((prev) => prev.filter((_, i) => i !== idx))}
-                buttonStyle="plain"
-                foregroundStyle={palette.danger}
-              />
             </HStack>
-            <HStack spacing={8}>
-              <TextField
-                title="组数"
-                prompt="3"
-                value={String(action.targetSets)}
-                onChanged={(v) => updateAction(idx, { targetSets: Math.max(1, parseInt(v, 10) || 1) })}
-                padding={8}
-                background={palette.panel}
-                clipShape={{ type: "rect", cornerRadius: RADII.compactInput }}
-              />
-              {action.recordMode === "free" ? (
-                <TextField
-                  title="时长s"
-                  prompt="0"
-                  value={String(action.targetDurationSeconds ?? 0)}
-                  onChanged={(v) =>
-                    updateAction(idx, { targetDurationSeconds: Math.max(0, parseInt(v, 10) || 0) })
-                  }
-                  padding={8}
-                  background={palette.panel}
-                  clipShape={{ type: "rect", cornerRadius: RADII.compactInput }}
-                />
-              ) : (
-                <TextField
-                  title="次数"
-                  prompt="10"
-                  value={String(action.targetReps ?? "")}
-                  onChanged={(v) => updateAction(idx, { targetReps: parseInt(v, 10) || 0 })}
-                  padding={8}
-                  background={palette.panel}
-                  clipShape={{ type: "rect", cornerRadius: RADII.compactInput }}
-                />
-              )}
-              <TextField
-                title="重量kg"
-                prompt="0"
-                value={String(action.targetWeight ?? "")}
-                onChanged={(v) => updateAction(idx, { targetWeight: parseFloat(v) || 0 })}
-                padding={8}
-                background={palette.panel}
-                clipShape={{ type: "rect", cornerRadius: RADII.compactInput }}
-              />
-              <TextField
-                title="休息s"
-                prompt="90"
-                value={String(action.restSeconds ?? "")}
-                onChanged={(v) => updateAction(idx, { restSeconds: parseInt(v, 10) || 0 })}
-                padding={8}
-                background={palette.panel}
-                clipShape={{ type: "rect", cornerRadius: RADII.compactInput }}
-              />
-            </HStack>
-          </YoursGlassCard>
-        ))}
+          </Button>
 
-        <Button
-          title="+ 添加动作"
-          action={() => setPicking(true)}
-          buttonStyle="borderedProminent"
-          frame={{ maxWidth: "infinity", minHeight: 44 }}
-        />
-      </VStack>
-    </ScrollView>
+          {/* Action list header */}
+          <Text font={12} fontWeight="heavy" foregroundStyle={palette.muted}>
+            {t(locale, "planActionList", { count: actions.length })}
+          </Text>
+
+          {actions.length === 0 ? (
+            <VStack
+              spacing={10}
+              padding={18}
+              frame={{ maxWidth: "infinity" }}
+              background={palette.panel}
+              clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
+              overlay={<CardBorderOverlay radius={24} color={palette.border} />}
+            >
+              <ZStack
+                frame={{ width: 42, height: 42 }}
+                background={softMutedBg(palette)}
+                clipShape={{ type: "rect", cornerRadius: 14, style: "continuous" }}
+              >
+                <Image systemName="calendar" font={19} foregroundStyle={palette.muted} />
+              </ZStack>
+              <Text font={14} foregroundStyle={palette.muted}>
+                {t(locale, "planNoExerciseHint")}
+              </Text>
+            </VStack>
+          ) : (
+            <VStack spacing={9} frame={{ maxWidth: "infinity" }}>
+              {actions.map((action, idx) => {
+                const mode = normalizeRecordMode(action.recordMode)
+                const isFree = mode === "free"
+                return (
+                  <VStack
+                    key={`${idx}-${action.exerciseName}`}
+                    alignment="leading"
+                    spacing={10}
+                    padding={14}
+                    frame={{ maxWidth: "infinity", alignment: "leading" }}
+                    background={palette.surface}
+                    clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
+                    overlay={<CardBorderOverlay radius={24} color={palette.border} />}
+                  >
+                    {/* Row 1: Badge + Name + Remove */}
+                    <HStack spacing={12} frame={{ maxWidth: "infinity" }}>
+                      <ZStack
+                        frame={{ width: 34, height: 34 }}
+                        background={softAccentBg(palette)}
+                        clipShape={{ type: "rect", cornerRadius: 10, style: "continuous" }}
+                      >
+                        <Text
+                          font={14}
+                          fontWeight="heavy"
+                          foregroundStyle={palette.accent}
+                          monospacedDigit={true}
+                        >
+                          {String(idx + 1)}
+                        </Text>
+                      </ZStack>
+                      <Text
+                        font={15}
+                        fontWeight="bold"
+                        lineLimit={2}
+                        foregroundStyle={palette.fg}
+                        frame={{ maxWidth: "infinity", alignment: "leading" }}
+                      >
+                        {exerciseLabel(action.exerciseName, locale)}
+                      </Text>
+                      <Button
+                        action={() => setActions((prev) => prev.filter((_, i) => i !== idx))}
+                        buttonStyle="plain"
+                      >
+                        <Text font={14} fontWeight="bold" foregroundStyle={palette.danger}>
+                          {t(locale, "planRemove")}
+                        </Text>
+                      </Button>
+                    </HStack>
+
+                    {/* Row 2: Standard / Free mode segmented switch */}
+                    <VStack frame={{ maxWidth: 320 }}>
+                      <YoursGlassTabs
+                        options={[
+                          { value: "standard" as RecordMode, label: t(locale, "planRecordModeStandard") },
+                          { value: "free" as RecordMode, label: t(locale, "planRecordModeFree") },
+                        ]}
+                        selected={mode}
+                        onSelect={(nextMode) => {
+                          updateAction(idx, {
+                            recordMode: nextMode,
+                            targetSets: normalizeTargetSetsForRecordMode(nextMode, undefined),
+                            targetDurationSeconds: nextMode === "free" ? (action.targetDurationSeconds ?? 0) : null,
+                          })
+                        }}
+                      />
+                    </VStack>
+
+                    {/* Row 3: Compact target panel */}
+                    <HStack
+                      spacing={8}
+                      padding={{ horizontal: 10, vertical: 8 }}
+                      frame={{ maxWidth: "infinity", alignment: "leading" }}
+                      background={palette.panel}
+                      clipShape={{ type: "rect", cornerRadius: 14, style: "continuous" }}
+                      overlay={<CardBorderOverlay radius={14} color={palette.border} />}
+                    >
+                      <HStack spacing={2}>
+                        <TextField
+                          title={t(locale, "planSetSuffix")}
+                          prompt="3"
+                          value={String(action.targetSets)}
+                          onChanged={(v) => {
+                            const n = parseInt(v.trim(), 10)
+                            if (Number.isFinite(n)) {
+                              updateAction(idx, { targetSets: Math.max(1, Math.min(10, n)) })
+                            }
+                          }}
+                          keyboardType="numberPad"
+                          font={14}
+                          fontWeight="heavy"
+                          monospacedDigit={true}
+                          multilineTextAlignment="center"
+                          frame={{ width: 28 }}
+                        />
+                        <Text font={12} fontWeight="bold" foregroundStyle={palette.muted}>
+                          {t(locale, "planSetSuffix")}
+                        </Text>
+                      </HStack>
+
+                      {!isFree ? (
+                        <HStack spacing={6}>
+                          <Text font={12} fontWeight="bold" foregroundStyle={palette.muted}>
+                            ×
+                          </Text>
+                          <HStack spacing={2}>
+                            <TextField
+                              title={t(locale, "planRepSuffix")}
+                              prompt="10"
+                              value={action.targetReps != null ? String(action.targetReps) : ""}
+                              onChanged={(v) => {
+                                const n = parseInt(v.trim(), 10)
+                                updateAction(idx, {
+                                  targetReps: Number.isFinite(n)
+                                    ? Math.max(1, Math.min(50, n))
+                                    : null,
+                                })
+                              }}
+                              keyboardType="numberPad"
+                              font={14}
+                              fontWeight="heavy"
+                              monospacedDigit={true}
+                              multilineTextAlignment="center"
+                              frame={{ width: 32 }}
+                            />
+                            <Text font={12} fontWeight="bold" foregroundStyle={palette.muted}>
+                              {t(locale, "planRepSuffix")}
+                            </Text>
+                          </HStack>
+                        </HStack>
+                      ) : null}
+
+                      <HStack spacing={2}>
+                        <TextField
+                          title={t(locale, "planWeight")}
+                          prompt={t(locale, "planWeight")}
+                          value={formatWeightShort(action.targetWeight)}
+                          onChanged={(v) => {
+                            const trimmed = v.trim()
+                            if (!trimmed) {
+                              updateAction(idx, { targetWeight: null })
+                              return
+                            }
+                            const n = parseFloat(trimmed)
+                            if (Number.isFinite(n)) {
+                              updateAction(idx, { targetWeight: Math.max(0, Math.min(9999, n)) })
+                            }
+                          }}
+                          keyboardType="decimalPad"
+                          font={14}
+                          fontWeight="heavy"
+                          monospacedDigit={true}
+                          multilineTextAlignment="center"
+                          frame={{ width: 42 }}
+                        />
+                        <Text font={12} fontWeight="bold" foregroundStyle={palette.muted}>
+                          {t(locale, "workoutUnitKg")}
+                        </Text>
+                      </HStack>
+
+                      {isFree ? (
+                        <HStack spacing={2}>
+                          <TextField
+                            title={t(locale, "planDuration")}
+                            prompt="0"
+                            value={
+                              action.targetDurationSeconds != null
+                                ? String(action.targetDurationSeconds)
+                                : ""
+                            }
+                            onChanged={(v) => {
+                              const trimmed = v.trim()
+                              if (!trimmed) {
+                                updateAction(idx, { targetDurationSeconds: null })
+                                return
+                              }
+                              const n = parseInt(trimmed, 10)
+                              if (Number.isFinite(n)) {
+                                updateAction(idx, {
+                                  targetDurationSeconds: Math.max(0, Math.min(86400, n)),
+                                })
+                              }
+                            }}
+                            keyboardType="numberPad"
+                            font={14}
+                            fontWeight="heavy"
+                            monospacedDigit={true}
+                            multilineTextAlignment="center"
+                            frame={{ width: 44 }}
+                          />
+                          <Text font={12} fontWeight="bold" foregroundStyle={palette.muted}>
+                            {t(locale, "workoutUnitSeconds")}
+                          </Text>
+                        </HStack>
+                      ) : null}
+
+                      <HStack spacing={2}>
+                        <TextField
+                          title={t(locale, "planRest")}
+                          prompt={t(locale, "planRest")}
+                          value={action.restSeconds != null ? String(action.restSeconds) : ""}
+                          onChanged={(v) => {
+                            const trimmed = v.trim()
+                            if (!trimmed) {
+                              updateAction(idx, { restSeconds: null })
+                              return
+                            }
+                            const n = parseInt(trimmed, 10)
+                            if (Number.isFinite(n)) {
+                              updateAction(idx, { restSeconds: Math.max(0, Math.min(3600, n)) })
+                            }
+                          }}
+                          keyboardType="numberPad"
+                          font={14}
+                          fontWeight="heavy"
+                          monospacedDigit={true}
+                          multilineTextAlignment="center"
+                          frame={{ width: 38 }}
+                        />
+                        <Text font={12} fontWeight="bold" foregroundStyle={palette.muted}>
+                          {t(locale, "workoutUnitSeconds")}
+                        </Text>
+                      </HStack>
+
+                      <Spacer />
+                    </HStack>
+
+                    {/* Row 4: Action note */}
+                    <TextField
+                      title={t(locale, "workoutNote")}
+                      prompt={t(locale, "planNoteHint")}
+                      value={action.note ?? ""}
+                      onChanged={(note) => updateAction(idx, { note })}
+                      font={14}
+                      foregroundStyle={palette.fg}
+                      padding={{ horizontal: 12, vertical: 10 }}
+                      background={palette.panel}
+                      clipShape={{ type: "rect", cornerRadius: 14, style: "continuous" }}
+                      overlay={<CardBorderOverlay radius={14} color={palette.border} />}
+                    />
+                  </VStack>
+                )
+              })}
+            </VStack>
+          )}
+        </VStack>
+      </ScrollView>
+    </VStack>
   )
 }

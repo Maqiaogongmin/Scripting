@@ -19,7 +19,8 @@ const hooks = registerHooks({
 const { migrateLocalTrainingDatabase } = await import("../scripts/Yours/data/schema.ts")
 const { LocalTrainingRepository } = await import("../scripts/Yours/data/training-repo.ts")
 const { WorkoutSessionController } = await import("../scripts/Yours/workout/session-controller.ts")
-const { resolveDeckDropIndex } = await import("../scripts/Yours/workout/deck.ts")
+const { computeCardPose, resolveDeckDropIndex } = await import("../scripts/Yours/workout/deck.ts")
+const { computeScrubberGeometry } = await import("../scripts/Yours/workout/scrubber-geometry.ts")
 const { adjustRestTimer, evaluateRestTimer, startRestTimer } = await import("../scripts/Yours/workout/rest-timer.ts")
 hooks.deregister()
 
@@ -207,6 +208,11 @@ test("drag drop math & rest timer clamp / single-fire overtime haptic", () => {
   state = adjustRestTimer(state, 5000, start + 2_000)
   assert.equal(state.plannedSeconds, 3600)
 
+  // targetFlat & progress are preserved on RestTimerSnapshot (drives rest frost UI)
+  const restWithTarget = evaluateRestTimer(startRestTimer(start, 180, 1, 99), start + 1_000)
+  assert.equal(restWithTarget.snapshot.targetFlat, 1)
+  assert.ok(restWithTarget.snapshot.progress > 0.99)
+
   // Crossing zero fires haptic exactly once
   let s2 = startRestTimer(start, 10, 1, 99)
   const eval1 = evaluateRestTimer(s2, start + 12_000)
@@ -215,4 +221,84 @@ test("drag drop math & rest timer clamp / single-fire overtime haptic", () => {
   const eval2 = evaluateRestTimer(eval1.nextState, start + 15_000)
   assert.equal(eval2.snapshot.isOvertime, true)
   assert.equal(eval2.snapshot.shouldFireOvertimeHaptic, false)
+
+  // 3D stacked card pose math (Flutter yours_workout_deck.dart:124-136)
+  const front = computeCardPose(0, 396, 410)
+  assert.equal(front.scale, 1)
+  assert.equal(front.opacity, 1)
+  assert.equal(front.dim, 0)
+
+  const rear1 = computeCardPose(1, 396, 410)
+  assert.ok(rear1.scale < 1 && rear1.scale > 0.9, "rear card 1 scales down smoothly")
+  assert.ok(rear1.dim > 0, "rear card 1 applies progressive depth dimming")
+  const peekTopPt = -rear1.offsetY - ((1 - rear1.scale) * 410) / 2
+  assert.ok(peekTopPt >= 12, `rear card 1 should peek >= 12pt above front card, got ${peekTopPt}`)
+
+  const swipedLeft = computeCardPose(-0.5, 396, 410)
+  assert.ok(swipedLeft.offsetX < -150, "left-swiped card translates left")
+  assert.ok(swipedLeft.rotateYDeg > 0, "left-swiped card tilts in 3D")
+})
+
+test("computeScrubberGeometry matches Flutter gapIn=2 / gapOut=5 and round-trips xFor/posFor", () => {
+  const geom = computeScrubberGeometry(320, [3, 2, 1])
+  assert.equal(geom.segs.length, 6)
+  assert.equal(geom.isEmpty, false)
+
+  // Intra-exercise gap (gapIn=2) between seg 0 and seg 1
+  const gapInActual = geom.segs[1].x - (geom.segs[0].x + geom.segs[0].width)
+  assert.ok(Math.abs(gapInActual - 2) < 0.01)
+
+  // Inter-exercise gap (gapOut=5) between seg 2 (end of ex 0) and seg 3 (start of ex 1)
+  const gapOutActual = geom.segs[3].x - (geom.segs[2].x + geom.segs[2].width)
+  assert.ok(Math.abs(gapOutActual - 5) < 0.01)
+
+  // Round-trip xFor <-> posFor across integer and fractional positions
+  for (const p of [0, 0.5, 1, 2.3, 4, 5]) {
+    const x = geom.xFor(p)
+    const back = geom.posFor(x)
+    assert.ok(Math.abs(back - p) < 0.001, `expected ${p}, got ${back}`)
+  }
+})
+
+test("replaceAction supports full _ReplacementActionSheet parameter overrides", async () => {
+  const adapter = createDb()
+  await migrateLocalTrainingDatabase(adapter)
+  const repo = new LocalTrainingRepository(adapter, () => "dev-test")
+  const routine = await repo.saveRoutine({
+    name: "覆盖测试",
+    days: [
+      {
+        week: 1,
+        day: 1,
+        name: "推",
+        actions: [
+          { exerciseName: "卧推", targetSets: 4, targetReps: 8, targetWeight: 60, restSeconds: 90, recordMode: "standard" },
+        ],
+      },
+    ],
+  })
+  const [day] = await repo.listDaysForRoutine(routine.id)
+  const session = await repo.startSessionFromDay(routine.id, day.id)
+  const ctrl = new WorkoutSessionController({ repo })
+  ctrl.load(session, [], [])
+  ctrl.jumpToFlat(3) // viewing set 4
+
+  await ctrl.replaceAction(0, {
+    name: "上斜哑铃卧推",
+    recordMode: "standard",
+    targetSets: 2,
+    targetReps: 12,
+    targetWeight: 22.5,
+    restSeconds: 60,
+    note: "慢下放",
+  })
+
+  assert.equal(ctrl.actions[0].exerciseName, "上斜哑铃卧推")
+  assert.equal(ctrl.actions[0].targetSets, 2)
+  assert.equal(ctrl.actions[0].targetReps, 12)
+  assert.equal(ctrl.actions[0].targetWeight, 22.5)
+  assert.equal(ctrl.actions[0].restSeconds, 60)
+  assert.equal(ctrl.actions[0].note, "慢下放")
+  assert.equal(ctrl.flatSets.length, 2)
+  assert.equal(ctrl.setIndex, 2) // clamped safely when sets shrank from 4 to 2
 })
