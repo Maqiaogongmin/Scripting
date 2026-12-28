@@ -29,20 +29,12 @@ function normalizeChildren(children?: GlassChild | GlassChild[]): VirtualNode | 
   return children != null && typeof children !== "boolean" ? children : undefined
 }
 
-export function YoursTabIcon({
-  tabKey,
-  size = 23,
-}: {
-  tabKey: TabIconKey
-  size?: number
-}) {
+export function YoursTabIcon({ tabKey }: { tabKey: TabIconKey }) {
   return (
     <SVG
       code={TAB_SVG_TEMPLATE_CODE[tabKey]}
-      resizable={true}
       renderingMode="template"
       antialiased={true}
-      frame={{ width: size, height: size }}
     />
   )
 }

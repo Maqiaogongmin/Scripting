@@ -483,20 +483,10 @@ export function SharePosterSheet({
   const [saving, setSaving] = useState(false)
 
   const cardDraggingRef = useRef(false)
-  const savedResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     cardDraggingRef.current = false
   }, [frontIndex])
-
-  useEffect(() => {
-    return () => {
-      if (savedResetTimerRef.current) {
-        clearTimeout(savedResetTimerRef.current)
-        savedResetTimerRef.current = null
-      }
-    }
-  }, [])
 
   const kind = kinds[frontIndex] ?? kinds[0]
   const elements = posterElements(record, sessions, locale)
@@ -517,6 +507,7 @@ export function SharePosterSheet({
   function toggleElement(key: string) {
     HapticFeedback.selection()
     setSavedOk(false)
+    setStatusText("")
     setHiddenByKind((prev) => {
       const list = prev[kind] ?? []
       const next = list.includes(key) ? list.filter((k) => k !== key) : [...list, key]
@@ -571,13 +562,7 @@ export function SharePosterSheet({
         throw new Error(uiText(locale, "相册未能保存这张图片", "Photos couldn't save this image", "写真に画像を保存できませんでした"))
       }
 
-      HapticFeedback.lightImpact()
       setSavedOk(true)
-      if (savedResetTimerRef.current) clearTimeout(savedResetTimerRef.current)
-      savedResetTimerRef.current = setTimeout(() => {
-        setSavedOk(false)
-        savedResetTimerRef.current = null
-      }, 1800)
     } catch (err) {
       const permission = writingToPhotos ? Photos.authorizationStatus("addOnly") : null
       if (permission === "denied" || permission === "restricted") {
@@ -594,9 +579,11 @@ export function SharePosterSheet({
           : uiText(locale, "生成海报失败", "Couldn't render the poster", "ポスターの生成に失敗しました")
         setStatusText(`${message}：${detail}`)
       }
+      return
     } finally {
       setSaving(false)
     }
+    HapticFeedback.lightImpact()
   }
 
   // Continuous fanned stack position during drag
@@ -662,7 +649,7 @@ export function SharePosterSheet({
               foregroundStyle={savedOk ? palette.success : palette.fg}
             />
             <Text font={15} fontWeight="heavy" foregroundStyle={palette.fg}>
-              {saving ? t(locale, "sharePosterSaving") : t(locale, "sharePosterSaveShort")}
+              {saving ? t(locale, "sharePosterSaving") : savedOk ? t(locale, "sharePosterSavedSemantics") : t(locale, "sharePosterSaveShort")}
             </Text>
           </HStack>
         </Button>
@@ -748,8 +735,10 @@ export function SharePosterSheet({
                           anchor={anchorByKind[k] ?? DEFAULT_CARD_ANCHOR}
                           onAnchorChange={
                             isFront
-                              ? (nextAnchor) =>
+                              ? (nextAnchor) => {
+                                  setSavedOk(false)
                                   setAnchorByKind((prev) => ({ ...prev, [k]: nextAnchor }))
+                                }
                               : undefined
                           }
                           onCardDraggingChange={

@@ -46,6 +46,7 @@ test("theme tokens match Flutter redesign_theme.dart and yours_design_tokens.dar
 test("embedded original Tab SVGs and brand PNG are valid", () => {
   for (const key of ["home", "plan", "exercises", "profile"]) {
     assert.ok(TAB_SVG_TEMPLATES[key].includes("currentColor"), `${key} template uses currentColor`)
+    assert.match(TAB_SVG_TEMPLATES[key], /width="23" height="23" viewBox="0 0 96 96"/, `${key} has a native tab-sized bitmap`)
     const colored = getTabSvgCode(key, "#D86F32")
     assert.ok(!colored.includes("currentColor"), `${key} replaces all currentColor`)
     assert.ok(colored.includes("#D86F32"), `${key} injects requested hex color`)
