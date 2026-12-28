@@ -42,6 +42,7 @@ import {
   YoursWorkoutRestControlBar,
   YoursWorkoutRestFrostLayer,
   YoursWorkoutScrubber,
+  useClock,
   YoursWorkoutSheenOverlay,
   YoursWorkoutStepperField,
   type ScrubberItem,
@@ -53,7 +54,6 @@ import {
   DECK_SUCCESS_DWELL_MS,
   resolveDeckDropIndex,
 } from "../workout/deck"
-import { evaluateRestTimer, formatRestCountdown } from "../workout/rest-timer"
 import type { GymSetCardViewModel, WorkoutSessionController } from "../workout/session-controller"
 import { ExercisePickerView } from "./exercises"
 
@@ -77,13 +77,6 @@ interface PendingReplacement {
   durationText: string
   restText: string
   noteText: string
-}
-
-function formatRestMS(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds))
-  const m = Math.floor(safe / 60)
-  const s = safe % 60
-  return `${m}:${String(s).padStart(2, "0")}`
 }
 
 function modalScrimBg(palette: YoursPalette): Color {
@@ -145,6 +138,21 @@ function SheetShell({
   )
 }
 
+function ElapsedClock({ controller, palette }: { controller: WorkoutSessionController; palette: YoursPalette }) {
+  useClock(!controller.finished)
+  return (
+    <Text
+      font={15}
+      fontWeight="semibold"
+      foregroundStyle={palette.muted}
+      monospacedDigit={true}
+      padding={{ leading: 6, trailing: controller.finished ? 8 : 2 }}
+    >
+      {formatDuration(controller.elapsedSeconds)}
+    </Text>
+  )
+}
+
 export function WorkoutModePage({
   controller,
   exercises,
@@ -174,7 +182,6 @@ export function WorkoutModePage({
   const [finishError, setFinishError] = useState<string | null>(null)
   const [successFlash, setSuccessFlash] = useState(false)
   const [sheenTriggerId, setSheenTriggerId] = useState(0)
-  const wasOvertimeRef = useRef(false)
   const dwellTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const burst = useMoodBurstController(reduceMotion)
 
@@ -187,21 +194,23 @@ export function WorkoutModePage({
     }
   }, [])
 
-  const isRestingTimerRunning = Boolean(controller.restTimer.active && !controller.finished)
+  const deadline = controller.restTimer.active && !controller.finished ? controller.restTimer.deadlineMs : null
   useEffect(() => {
-    if (controller.finished) return
-    const intervalMs = isRestingTimerRunning ? 100 : 500
-    const id = setInterval(() => {
-      controller.tickRest(Date.now())
-      const snap = evaluateRestTimer(controller.restTimer, Date.now()).snapshot
-      if (snap.active && snap.isOvertime && !wasOvertimeRef.current) {
-        setSheenTriggerId((n) => n + 1)
+    if (deadline == null) return
+    let id: ReturnType<typeof setTimeout>
+    function check(end: number) {
+      if (!controller.restTimer.active || controller.restTimer.deadlineMs !== end) return
+      const delay = end - Date.now()
+      if (delay > 0) {
+        id = setTimeout(() => check(end), delay)
+        return
       }
-      wasOvertimeRef.current = Boolean(snap.active && snap.isOvertime)
-      setTick((n) => n + 1)
-    }, intervalMs)
-    return () => clearInterval(id)
-  }, [controller, controller.finished, isRestingTimerRunning])
+      controller.tickRest()
+      setSheenTriggerId(n => n + 1)
+    }
+    check(deadline)
+    return () => clearTimeout(id)
+  }, [controller, deadline])
 
   if (!controller.session) {
     return (
@@ -253,14 +262,8 @@ export function WorkoutModePage({
   const currentIdx = controller.flatIndex
   const currentCard = cards[currentIdx] ?? null
   const summary = controller.getSummaryCounts()
-  const restEval = evaluateRestTimer(controller.restTimer, Date.now()).snapshot
-  const isRestingActive = Boolean(restEval.active && !restEval.isOvertime && !controller.finished)
-  const restTargetFlat = restEval.active
-    ? (controller.restTimer.targetFlat ?? restEval.targetFlat)
-    : null
-  const restElapsedFraction = isRestingActive
-    ? Math.max(0, Math.min(1, 1 - restEval.progress))
-    : 0
+  const isRestingActive = deadline != null && deadline > Date.now()
+  const restTargetFlat = controller.restTimer.targetFlat
 
   const setsPerExercise: number[] = controller.actions.map((a) =>
     normalizeTargetSetsForRecordMode(a.recordMode, a.targetSets),
@@ -272,7 +275,7 @@ export function WorkoutModePage({
     flatIndex: c.flatIndex,
     exerciseIndex: c.exerciseIndex,
     setIndex: c.setIndex,
-    exerciseName: exerciseLabel(c.action.exerciseName, locale),
+    exerciseName: exerciseLabels[c.exerciseIndex],
     status: c.status,
     isRestingHere: Boolean(isRestingActive && restTargetFlat === c.flatIndex),
   }))
@@ -596,7 +599,7 @@ export function WorkoutModePage({
 
                 {showTopRestPill && restTargetFlat != null ? (
                   <YoursGlassRestPill
-                    text={formatRestMS(restEval.remainingSeconds)}
+                    deadlineMs={controller.restTimer.deadlineMs}
                     palette={palette}
                     onTap={() => {
                       HapticFeedback.selection()
@@ -606,15 +609,7 @@ export function WorkoutModePage({
                   />
                 ) : null}
 
-                <Text
-                  font={15}
-                  fontWeight="semibold"
-                  foregroundStyle={palette.muted}
-                  monospacedDigit={true}
-                  padding={{ leading: 6, trailing: controller.finished ? 8 : 2 }}
-                >
-                  {formatDuration(summary.totalElapsedSeconds)}
-                </Text>
+                <ElapsedClock controller={controller} palette={palette} />
 
                 {!controller.finished ? (
                   <Button
@@ -815,8 +810,7 @@ export function WorkoutModePage({
                     exerciseLabels={exerciseLabels}
                     activeExerciseIndex={cards[previewIndex]?.exerciseIndex ?? 0}
                     viewedFlatIndex={effectivePos}
-                    restElapsedFraction={restElapsedFraction}
-                    isResting={isRestingActive}
+                    restTimer={isRestingActive ? controller.restTimer : null}
                     trackWidth={scrubberTrackW}
                     locale={locale}
                     palette={palette}
@@ -900,11 +894,8 @@ export function WorkoutModePage({
                                 {renderCardInterior(card, cardStageW, cardHeight, editable)}
 
                                 {/* Real Gaussian-blurred wavy water-level rest frost */}
-                                <YoursWorkoutRestFrostLayer
-                                  active={resting}
-                                  remainingFraction={resting ? restEval.progress : 0}
-                                  deadlineMs={controller.restTimer.deadlineMs}
-                                  plannedSeconds={controller.restTimer.plannedSeconds}
+                                {resting ? <YoursWorkoutRestFrostLayer
+                                  restTimer={controller.restTimer}
                                   cardWidth={cardStageW}
                                   cardHeight={cardHeight}
                                   palette={palette}
@@ -915,7 +906,7 @@ export function WorkoutModePage({
                                     cardHeight,
                                     false,
                                   )}
-                                />
+                                /> : null}
 
                                 {/* Bottom floating rest control bar */}
                                 {resting ? (
@@ -925,7 +916,7 @@ export function WorkoutModePage({
                                   >
                                     <Spacer />
                                     <YoursWorkoutRestControlBar
-                                      countdownText={formatRestCountdown(restEval.remainingSeconds)}
+                                      deadlineMs={controller.restTimer.deadlineMs}
                                       locale={locale}
                                       palette={palette}
                                       onAdjust={(delta) => {

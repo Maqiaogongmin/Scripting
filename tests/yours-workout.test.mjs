@@ -24,6 +24,22 @@ const { computeScrubberGeometry } = await import("../scripts/Yours/workout/scrub
 const { adjustRestTimer, evaluateRestTimer, startRestTimer } = await import("../scripts/Yours/workout/rest-timer.ts")
 hooks.deregister()
 
+test("rest ticks do not invalidate the app, haptics fire once, and elapsed time freezes at finish", () => {
+  let changes = 0, haptics = 0
+  const ctrl = new WorkoutSessionController({
+    repo: {}, nowMs: () => 62000,
+    onChange: () => changes++, onRestOvertimeHaptic: () => haptics++,
+  })
+  ctrl.session = { startedAt: 1, endedAt: null }
+  ctrl.restTimer = startRestTimer(1000, 60, 1, 1)
+  for (let ms = 1100; ms <= 62000; ms += 100) ctrl.tickRest(ms)
+  assert.equal(changes, 0)
+  assert.equal(haptics, 1)
+  assert.equal(ctrl.elapsedSeconds, 61)
+  ctrl.session.endedAt = 42
+  assert.equal(ctrl.elapsedSeconds, 41)
+})
+
 function createDb() {
   const db = new DatabaseSync(":memory:")
   db.exec("PRAGMA foreign_keys = ON;")

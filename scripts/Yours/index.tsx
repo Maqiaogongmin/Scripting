@@ -83,6 +83,7 @@ import {
   shouldAutoSync,
 } from "./transfer/server-sync-v2"
 import { exportVault, importVaultInbox } from "./transfer/vault-v1"
+import { useClock } from "./ui/workout-components"
 import { YoursBrandMark, YoursSideRail, YoursTabIcon } from "./ui/glass"
 import { getPalette, LAYOUT, TYPOGRAPHY } from "./ui/theme"
 import { evaluateRestTimer, formatRestCountdown, OVERTIME_HAPTIC_GAP_MS } from "./workout/rest-timer"
@@ -95,6 +96,65 @@ function emptySummary(): ProfileSummary {
     totalWorkoutDays: 0,
     volumeByRange: { day: 0, week: 0, month: 0, year: 0 },
   }
+}
+
+function WorkoutBubble({ controller, locale, palette, isLandscapeTablet, onOpen }: {
+  controller: WorkoutSessionController
+  locale: ReturnType<typeof resolveLocale>
+  palette: ReturnType<typeof getPalette>
+  isLandscapeTablet: boolean
+  onOpen: () => void
+}) {
+  const restEval = controller.restTimer.active
+    ? evaluateRestTimer(controller.restTimer, Date.now()).snapshot
+    : null
+
+  const isRestingBubble = Boolean(restEval?.active && !controller.finished)
+  const isOvertimeBubble = Boolean(isRestingBubble && restEval?.isOvertime)
+  const bubbleColor = isOvertimeBubble ? palette.success : palette.accent
+  const bubbleLabel = isOvertimeBubble
+    ? t(locale, "workoutRestBubbleOver")
+    : isRestingBubble && restEval
+      ? t(locale, "workoutRestBubble", { time: formatRestCountdown(restEval.remainingSeconds) })
+      : formatDuration(controller.elapsedSeconds)
+
+  useClock(!isOvertimeBubble)
+  return (
+    <HStack
+      frame={{ maxWidth: "infinity" }}
+      padding={{
+        trailing: 18,
+        bottom: isLandscapeTablet ? 18 : 88,
+      }}
+    >
+      <Spacer />
+      <Button action={onOpen} buttonStyle="plain">
+        <HStack
+          spacing={7}
+          padding={{ horizontal: 14, vertical: 10 }}
+          glassEffect={{
+            glass: UIGlass.regular().tint(bubbleColor).interactive(true),
+            shape: { type: "capsule", style: "continuous" },
+          }}
+          shadow={{ color: "rgba(0, 0, 0, 0.25)", radius: 10, y: 4 }}
+        >
+          <Image
+            systemName={isOvertimeBubble ? "bolt.fill" : "timer"}
+            font={16}
+            foregroundStyle="#FFFFFF"
+          />
+          <Text
+            font={TYPOGRAPHY.body}
+            fontWeight="black"
+            foregroundStyle="#FFFFFF"
+            monospacedDigit={true}
+          >
+            {bubbleLabel}
+          </Text>
+        </HStack>
+      </Button>
+    </HStack>
+  )
 }
 
 function YoursRoot({ wide }: { wide: boolean }) {
@@ -148,7 +208,7 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
   const [serverInitialToken, setServerInitialToken] = useState("")
   const [serverStatusError, setServerStatusError] = useState<string | null>(null)
   const [, setPrefsRevision] = useState(0)
-  const [, setBubbleTick] = useState(0)
+  const [, setSessionRevision] = useState(0)
 
   const [repos, setRepos] = useState<{
     trainingRepo: LocalTrainingRepository
@@ -208,7 +268,7 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
             setTimeout(() => HapticFeedback.heavyImpact(), OVERTIME_HAPTIC_GAP_MS)
           },
           onChange: () => {
-            if (mounted) setBubbleTick((n) => n + 1)
+            if (mounted) setSessionRevision((n) => n + 1)
           },
         })
 
@@ -265,13 +325,6 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
     }
   }, [])
 
-  // Update bubble timer once per second when a workout is active & minimized
-  useEffect(() => {
-    if (!repos?.controller.isActive || workoutPresented) return
-    const id = setInterval(() => setBubbleTick((n) => n + 1), 1000)
-    return () => clearInterval(id)
-  }, [repos, workoutPresented])
-
   if (initError) {
     return (
       <VStack
@@ -326,10 +379,6 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
           totalSets: controller.flatSets.length,
         }
       })()
-    : null
-
-  const restEval = controller.restTimer.active
-    ? evaluateRestTimer(controller.restTimer, Date.now()).snapshot
     : null
 
   const iCloudStatus = getICloudBackupStatus()
@@ -729,15 +778,6 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
     </HStack>
   )
 
-  const isRestingBubble = Boolean(restEval?.active && !controller.finished)
-  const isOvertimeBubble = Boolean(isRestingBubble && restEval?.isOvertime)
-  const bubbleColor = isOvertimeBubble ? palette.success : palette.accent
-  const bubbleLabel = isOvertimeBubble
-    ? t(locale, "workoutRestBubbleOver")
-    : isRestingBubble && restEval
-      ? t(locale, "workoutRestBubble", { time: formatRestCountdown(restEval.remainingSeconds) })
-      : formatDuration(controller.getSummaryCounts().totalElapsedSeconds)
-
   return (
       <ZStack
         alignment="bottom"
@@ -751,42 +791,8 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
 
         {/* Minimized in-progress workout floating bubble positioned clear of tab bar */}
         {!workoutVisible && controller.isActive ? (
-          <HStack
-            frame={{ maxWidth: "infinity" }}
-            padding={{
-              trailing: 18,
-              bottom: isLandscapeTablet
-                ? 18
-                : 88,
-            }}
-          >
-            <Spacer />
-            <Button action={() => setWorkoutPresented(true)} buttonStyle="plain">
-              <HStack
-                spacing={7}
-                padding={{ horizontal: 14, vertical: 10 }}
-                glassEffect={{
-                  glass: UIGlass.regular().tint(bubbleColor).interactive(true),
-                  shape: { type: "capsule", style: "continuous" },
-                }}
-                shadow={{ color: "rgba(0, 0, 0, 0.25)", radius: 10, y: 4 }}
-              >
-                <Image
-                  systemName={isOvertimeBubble ? "bolt.fill" : "timer"}
-                  font={16}
-                  foregroundStyle="#FFFFFF"
-                />
-                <Text
-                  font={TYPOGRAPHY.body}
-                  fontWeight="black"
-                  foregroundStyle="#FFFFFF"
-                  monospacedDigit={true}
-                >
-                  {bubbleLabel}
-                </Text>
-              </HStack>
-            </Button>
-          </HStack>
+          <WorkoutBubble controller={controller} locale={locale} palette={palette}
+            isLandscapeTablet={isLandscapeTablet} onOpen={() => setWorkoutPresented(true)} />
         ) : null}
 
         {/* Root-level floating exercise detail/editor sheet */}

@@ -497,7 +497,6 @@ export class WorkoutSessionController {
     if (snapshot.shouldFireOvertimeHaptic) {
       this.onRestOvertimeHaptic?.()
     }
-    this.emit()
   }
 
   /**
@@ -598,6 +597,13 @@ export class WorkoutSessionController {
     this.emit()
   }
 
+  get elapsedSeconds(): number {
+    const nowSec = Math.floor(this.nowMs() / 1000)
+    const startSec = this.session?.startedAt ?? nowSec
+    const endSec = this.session?.endedAt ?? nowSec
+    return Math.max(0, endSec - startSec)
+  }
+
   getSummaryCounts(): {
     doneStandardSets: number
     totalStandardSets: number
@@ -622,15 +628,12 @@ export class WorkoutSessionController {
         totalVolume += (l.weight || 0) * (l.reps || 0)
       }
     }
-    const nowSec = Math.floor(this.nowMs() / 1000)
-    const startSec = this.session?.startedAt ?? nowSec
-    const endSec = this.session?.endedAt ?? nowSec
     return {
       doneStandardSets,
       totalStandardSets,
       doneFreeRecords,
       totalVolume,
-      totalElapsedSeconds: Math.max(0, endSec - startSec),
+      totalElapsedSeconds: this.elapsedSeconds,
     }
   }
 

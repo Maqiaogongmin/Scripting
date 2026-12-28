@@ -41,9 +41,7 @@ const HOME_EMO_SPECS = [
 
 // Exact 5 mood sprite specs from Flutter yours_workout_share_poster_backdrop.dart:14-20
 const POSTER_EMO_SPECS = [
-  { x0: 14, y0: 34, size: 118, ax: 10, ay: 8, period: 9 },
-  { x0: 238, y0: 6, size: 92, ax: 8, ay: 10, period: 11 },
-  { x0: 132, y0: 150, size: 150, ax: 14, ay: 9, period: 13 },
+  ...HOME_EMO_SPECS.slice(0, 3),
   { x0: -26, y0: 214, size: 108, ax: 9, ay: 12, period: 10 },
   { x0: 262, y0: 196, size: 128, ax: 12, ay: 8, period: 12 },
 ] as const
@@ -55,37 +53,22 @@ function drawHeroMoodEmojis(
   moodImg: UIImage,
   poster: boolean,
 ) {
-  if (poster) {
-    const sc = 340 / 390
-    for (let k = 0; k < POSTER_EMO_SPECS.length; k++) {
-      const s = POSTER_EMO_SPECS[k]
-      const phase = k * 1.7
-      const omega = (2 * Math.PI) / s.period
-      const drawSize = s.size * sc
-      const cx = (s.x0 + s.ax * Math.sin(t * omega + phase)) * sc + drawSize / 2
-      const cy = (s.y0 + s.ay * Math.cos(0.8 * t * omega + phase)) * sc * 1.24 + 14 + drawSize / 2
-      const angle = ((6 * Math.PI) / 180) * Math.sin(0.6 * t * omega + phase)
-      ctx.save()
-      ctx.translate(cx, cy)
-      ctx.rotate(angle)
-      ctx.drawImage({ image: moodImg }, -drawSize / 2, -drawSize / 2, drawSize, drawSize)
-      ctx.restore()
-    }
-    return
-  }
-
-  const sx = w / 390.0
-  for (let k = 0; k < HOME_EMO_SPECS.length; k++) {
-    const s = HOME_EMO_SPECS[k]
+  const specs = poster ? POSTER_EMO_SPECS : HOME_EMO_SPECS
+  const scale = poster ? 340 / 390 : 1
+  for (let k = 0; k < specs.length; k++) {
+    const s = specs[k]
     const phase = k * 1.7
     const omega = (2 * Math.PI) / s.period
-    const cx = s.x0 * sx + s.ax * Math.sin(t * omega + phase) + s.size / 2
-    const cy = s.y0 + s.ay * Math.cos(0.8 * t * omega + phase) + s.size / 2
+    const size = s.size * scale
+    const dx = s.ax * Math.sin(t * omega + phase)
+    const y = s.y0 + s.ay * Math.cos(0.8 * t * omega + phase)
+    const cx = (poster ? (s.x0 + dx) * scale : s.x0 * (w / 390) + dx) + size / 2
+    const cy = (poster ? y * scale * 1.24 + 14 : y) + size / 2
     const angle = ((6 * Math.PI) / 180) * Math.sin(0.6 * t * omega + phase)
     ctx.save()
     ctx.translate(cx, cy)
     ctx.rotate(angle)
-    ctx.drawImage({ image: moodImg }, -s.size / 2, -s.size / 2, s.size, s.size)
+    ctx.drawImage({ image: moodImg }, -size / 2, -size / 2, size, size)
     ctx.restore()
   }
 }
@@ -157,6 +140,7 @@ function drawWeatherScene(
     ctx.fillStyle = lrg
     ctx.fillRect(0, 0, w, h)
 
+    ctx.fillStyle = palette.mote
     for (let i = 0; i < sim.pool.length; i++) {
       const p = sim.pool[i]
       if (p.state === STATE_IDLE) continue
@@ -166,7 +150,6 @@ function drawWeatherScene(
       if (op <= 0.01) continue
 
       ctx.globalAlpha = op * 0.24
-      ctx.fillStyle = palette.mote
       ctx.beginPath()
       ctx.arc(p.x, p.y, p.r * 3.1, 0, Math.PI * 2)
       ctx.fill()
@@ -202,7 +185,7 @@ function drawWeatherScene(
       ctx.translate(p.x, p.y)
       ctx.rotate(p.rot)
       ctx.scale(1, Math.max(0.16, Math.abs(Math.cos(p.flip))))
-      ctx.fillStyle = palette.leafColors[p.colorIndex % 4]
+      ctx.fillStyle = palette.leafColors[p.colorIndex % palette.leafColors.length]
       ctx.globalAlpha = 0.92
       ctx.beginPath()
       ctx.moveTo(-r, 0)
@@ -302,66 +285,7 @@ function drawWeatherScene(
         ctx.fill()
       }
     }
-    if (ledge && ledgeFlatSpan(ledge).valid) {
-      const { x0, x1 } = ledgeFlatSpan(ledge)
-      let hasPool = false
-      for (let i = 0; i < WEATHER_BIN_COUNT; i++) {
-        if (sim.bins[i] > 0.15) {
-          hasPool = true
-          break
-        }
-      }
-      if (hasPool) {
-        const surfaceY = (i: number) => {
-          const base = sim.bins[i]
-          if (base <= 0.08) return ledge.top
-          const ripple = 0.35 * Math.sin(i * 0.7 + sim.age * 3.0) * Math.min(1, base / 1.5)
-          return ledge.top - Math.max(0.15, base + ripple)
-        }
-        // Smooth quadratic Bezier closed pool path across 44 bins (yours_home_weather_flutter_plan.md §4.2)
-        ctx.globalAlpha = 1
-        ctx.fillStyle = palette.pool
-        ctx.beginPath()
-        ctx.moveTo(x0 - 3, ledge.top)
-        let prevX = weatherBinX(ledge, 0)
-        let prevY = surfaceY(0)
-        ctx.lineTo(prevX, prevY)
-        for (let i = 1; i < WEATHER_BIN_COUNT; i++) {
-          const curX = weatherBinX(ledge, i)
-          const curY = surfaceY(i)
-          ctx.quadraticCurveTo(prevX, prevY, (prevX + curX) * 0.5, (prevY + curY) * 0.5)
-          prevX = curX
-          prevY = curY
-        }
-        ctx.lineTo(prevX, prevY)
-        ctx.lineTo(x1 + 3, ledge.top)
-        ctx.closePath()
-        ctx.fill()
-
-        // Stroke only the water surface curve (never the vertical side edges)
-        ctx.strokeStyle = palette.poolHighlight
-        ctx.lineWidth = 1.0
-        ctx.globalAlpha = 0.75
-        ctx.beginPath()
-        prevX = weatherBinX(ledge, 0)
-        prevY = surfaceY(0)
-        ctx.moveTo(prevX, prevY)
-        for (let i = 1; i < WEATHER_BIN_COUNT; i++) {
-          const curX = weatherBinX(ledge, i)
-          const curY = surfaceY(i)
-          ctx.quadraticCurveTo(prevX, prevY, (prevX + curX) * 0.5, (prevY + curY) * 0.5)
-          prevX = curX
-          prevY = curY
-        }
-        ctx.lineTo(prevX, prevY)
-        ctx.stroke()
-      }
-    }
-    ctx.globalAlpha = 1
-    return
-  }
-
-  if (sim.mood === "sore") {
+  } else if (sim.mood === "sore") {
     for (let i = 0; i < sim.pool.length; i++) {
       const p = sim.pool[i]
       if (p.state === STATE_IDLE) continue
@@ -377,39 +301,53 @@ function drawWeatherScene(
       ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2)
       ctx.fill()
     }
-    if (ledge && ledgeFlatSpan(ledge).valid) {
-      const { x0, x1 } = ledgeFlatSpan(ledge)
-      let hasSnow = false
-      for (let i = 0; i < WEATHER_BIN_COUNT; i++) {
-        if (sim.bins[i] > 0.2) {
-          hasSnow = true
-          break
-        }
-      }
-      if (hasSnow) {
-        // Smooth quadratic Bezier snowdrift path across 44 bins (yours_home_weather_flutter_plan.md §4.2)
-        ctx.globalAlpha = 0.97
-        ctx.fillStyle = palette.snow
-        ctx.beginPath()
-        ctx.moveTo(x0 - 3, ledge.top + 1)
-        let prevX = weatherBinX(ledge, 0)
-        let prevY = ledge.top - sim.bins[0]
-        ctx.lineTo(prevX, prevY)
-        for (let i = 1; i < WEATHER_BIN_COUNT; i++) {
-          const curX = weatherBinX(ledge, i)
-          const curY = ledge.top - sim.bins[i]
-          ctx.quadraticCurveTo(prevX, prevY, (prevX + curX) * 0.5, (prevY + curY) * 0.5)
-          prevX = curX
-          prevY = curY
-        }
-        ctx.lineTo(prevX, prevY)
-        ctx.lineTo(x1 + 3, ledge.top + 1)
-        ctx.closePath()
-        ctx.fill()
-      }
-    }
-    ctx.globalAlpha = 1
   }
+  ctx.globalAlpha = 1
+  if (!ledge) return
+  const { x0, x1, valid } = ledgeFlatSpan(ledge)
+  const rain = sim.mood === "tired"
+  if (!valid || !sim.bins.some(depth => depth > (rain ? 0.15 : 0.2))) return
+
+  const surfaceY = (i: number) => {
+    const base = sim.bins[i]
+    if (!rain) return ledge.top - base
+    if (base <= 0.08) return ledge.top
+    const ripple = 0.35 * Math.sin(i * 0.7 + sim.age * 3) * Math.min(1, base / 1.5)
+    return ledge.top - Math.max(0.15, base + ripple)
+  }
+  // The highlight follows the surface only, never the vertical edges.
+  const traceSurface = (fill: boolean) => {
+    let x = weatherBinX(ledge, 0)
+    let y = surfaceY(0)
+    if (fill) ctx.lineTo(x, y)
+    else ctx.moveTo(x, y)
+    for (let i = 1; i < WEATHER_BIN_COUNT; i++) {
+      const nextX = weatherBinX(ledge, i)
+      const nextY = surfaceY(i)
+      ctx.quadraticCurveTo(x, y, (x + nextX) * 0.5, (y + nextY) * 0.5)
+      x = nextX
+      y = nextY
+    }
+    ctx.lineTo(x, y)
+  }
+  const bottom = ledge.top + (rain ? 0 : 1)
+  ctx.globalAlpha = rain ? 1 : 0.97
+  ctx.fillStyle = rain ? palette.pool : palette.snow
+  ctx.beginPath()
+  ctx.moveTo(x0 - 3, bottom)
+  traceSurface(true)
+  ctx.lineTo(x1 + 3, bottom)
+  ctx.closePath()
+  ctx.fill()
+  if (rain) {
+    ctx.strokeStyle = palette.poolHighlight
+    ctx.lineWidth = 1
+    ctx.globalAlpha = 0.75
+    ctx.beginPath()
+    traceSurface(false)
+    ctx.stroke()
+  }
+  ctx.globalAlpha = 1
 }
 
 const moodImageCache: Partial<Record<WorkoutMood, UIImage | null>> = {}
@@ -457,6 +395,8 @@ export function YoursWeatherScene({
     }
   }
 
+  const warmAccumulation = poster && (mood === "sore" || mood === "tired")
+  const warmSteps = warmAccumulation ? 90 : 1
   if (paused) {
     return (
       <Canvas
@@ -466,11 +406,10 @@ export function YoursWeatherScene({
           const ledge = resolveLedge(size.width)
           if (!sim.initialized) {
             // Pre-warm poster snow/rain so the card ledge already shows accumulation on open/export
-            const steps = poster && (mood === "sore" || mood === "tired") ? 90 : 1
-            for (let i = 0; i < steps; i++) {
+            for (let i = 0; i < warmSteps; i++) {
               stepWeatherSim(sim, 0.033, size.width, size.height, ledge)
             }
-            if (poster && (mood === "great" || mood === "good" || mood === "meh")) {
+            if (poster && !warmAccumulation) {
               sim.age = 2.6
             }
           }
@@ -489,8 +428,8 @@ export function YoursWeatherScene({
         const dt = sim.lastTime === null ? 0.016 : Math.max(0.001, Math.min(0.05, time - sim.lastTime))
         sim.lastTime = time
         const ledge = resolveLedge(size.width)
-        if (!sim.initialized && poster && (mood === "sore" || mood === "tired")) {
-          for (let i = 0; i < 90; i++) {
+        if (!sim.initialized && warmAccumulation) {
+          for (let i = 0; i < warmSteps; i++) {
             stepWeatherSim(sim, 0.033, size.width, size.height, ledge)
           }
         }

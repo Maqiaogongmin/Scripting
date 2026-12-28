@@ -34,7 +34,7 @@ import {
 } from "scripting"
 import { t, type AppLocale } from "../l10n/index"
 import type { GymSetStatus } from "../workout/deck"
-import { REST_STEP_SECONDS } from "../workout/rest-timer"
+import { REST_STEP_SECONDS, formatRestCountdown, type RestTimerState } from "../workout/rest-timer"
 import { computeScrubberGeometry, type ScrubberGeometry } from "../workout/scrubber-geometry"
 import { type YoursPalette } from "./theme"
 
@@ -299,12 +299,24 @@ export function YoursWorkoutCardSurface({
   )
 }
 
+function useCountdown(deadlineMs: number) {
+  const [, tick] = useState(0)
+  const ms = Math.max(0, deadlineMs - Date.now())
+  const seconds = Math.ceil(ms / 1000)
+  useEffect(() => {
+    if (!seconds) return
+    const id = setTimeout(() => tick(n => n + 1), ms - (seconds - 1) * 1000)
+    return () => clearTimeout(id)
+  }, [deadlineMs, seconds, ms])
+  return formatRestCountdown(seconds)
+}
+
 export function YoursGlassRestPill({
-  text,
+  deadlineMs,
   palette,
   onTap,
 }: {
-  text: string
+  deadlineMs: number
   palette: YoursPalette
   onTap: () => void
 }) {
@@ -326,7 +338,7 @@ export function YoursGlassRestPill({
           monospacedDigit={true}
           lineLimit={1}
         >
-          {text}
+          {useCountdown(deadlineMs)}
         </Text>
       </HStack>
     </Button>
@@ -383,14 +395,29 @@ function drawScrubberTrack(
   }
 }
 
+// Local redraw only: clocks must never invalidate the deck or root tabs.
+export function useClock(running: boolean, intervalMs = 1000) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (!running) return
+    const id = setInterval(() => tick(n => n + 1), intervalMs)
+    return () => clearInterval(id)
+  }, [running, intervalMs])
+}
+
+const MASK_UPDATE_MS = 100
+
+function remainingLevel({ deadlineMs, plannedSeconds }: RestTimerState) {
+  return Math.max(0, Math.min(1, (deadlineMs - Date.now()) / (plannedSeconds * 1000)))
+}
+
 export function YoursWorkoutScrubber({
   items,
   setsPerExercise,
   exerciseLabels,
   activeExerciseIndex,
   viewedFlatIndex,
-  restElapsedFraction,
-  isResting,
+  restTimer,
   trackWidth,
   locale,
   palette,
@@ -403,8 +430,7 @@ export function YoursWorkoutScrubber({
   exerciseLabels: readonly string[]
   activeExerciseIndex: number
   viewedFlatIndex: number
-  restElapsedFraction: number
-  isResting: boolean
+  restTimer: RestTimerState | null
   trackWidth: number
   locale: AppLocale
   palette: YoursPalette
@@ -416,6 +442,7 @@ export function YoursWorkoutScrubber({
   const [dragPos, setDragPos] = useState(viewedFlatIndex)
   const lastNearestRef = useRef(viewedFlatIndex)
 
+  useClock(!!restTimer && reduceMotion, MASK_UPDATE_MS)
   const total = items.length
   if (total === 0) return null
 
@@ -536,14 +563,14 @@ export function YoursWorkoutScrubber({
           offset={{ x: 0, y: 10 }}
           allowsHitTesting={false}
         >
-          {isResting && !reduceMotion ? (
+          {restTimer && !reduceMotion ? (
             <TimelineCanvas
               opaque={false}
               allowsHitTesting={false}
               frame={{ width: effectiveWidth, height: 26 }}
               draw={(ctx, _size, time) => {
                 const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(time * 4.188))
-                drawScrubberTrack(ctx, geom, items, palette, restElapsedFraction, pulse)
+                drawScrubberTrack(ctx, geom, items, palette, 1 - remainingLevel(restTimer), pulse)
               }}
             />
           ) : (
@@ -552,7 +579,7 @@ export function YoursWorkoutScrubber({
               allowsHitTesting={false}
               frame={{ width: effectiveWidth, height: 26 }}
               draw={(ctx) => {
-                drawScrubberTrack(ctx, geom, items, palette, restElapsedFraction, 1.0)
+                drawScrubberTrack(ctx, geom, items, palette, restTimer ? 1 - remainingLevel(restTimer) : 0, 1.0)
               }}
             />
           )}
@@ -683,34 +710,23 @@ function drawWaveCapAndCrest(
  * plus a direct 60fps TimelineCanvas wave cap and meniscus highlight.
  */
 export function YoursWorkoutRestFrostLayer({
-  active,
-  remainingFraction,
-  deadlineMs,
-  plannedSeconds,
+  restTimer,
   cardWidth,
   cardHeight,
   palette,
   reduceMotion,
   blurredCardContent,
 }: {
-  active: boolean
-  remainingFraction: number
-  deadlineMs: number
-  plannedSeconds: number
+  restTimer: RestTimerState
   cardWidth: number
   cardHeight: number
   palette: YoursPalette
   reduceMotion: boolean
   blurredCardContent: VirtualNode
 }) {
-  if (!active || plannedSeconds <= 0) return null
+  useClock(true, MASK_UPDATE_MS)
   const light = palette.brightness === "light"
-  const clampedFrac = Math.max(0, Math.min(1, remainingFraction))
-
-  const computeLiveLevel = () => {
-    const remMs = deadlineMs - Date.now()
-    return Math.max(0, Math.min(1, remMs / (plannedSeconds * 1000)))
-  }
+  const clampedFrac = remainingLevel(restTimer)
 
   return (
     <ZStack
@@ -763,7 +779,7 @@ export function YoursWorkoutRestFrostLayer({
           allowsHitTesting={false}
           frame={{ width: cardWidth, height: cardHeight }}
           draw={(ctx, size, time) =>
-            drawWaveCapAndCrest(ctx, size, computeLiveLevel(), time, light, false)
+            drawWaveCapAndCrest(ctx, size, remainingLevel(restTimer), time, light, false)
           }
         />
       )}
@@ -772,13 +788,13 @@ export function YoursWorkoutRestFrostLayer({
 }
 
 export function YoursWorkoutRestControlBar({
-  countdownText,
+  deadlineMs,
   locale,
   palette,
   onAdjust,
   onSkip,
 }: {
-  countdownText: string
+  deadlineMs: number
   locale: AppLocale
   palette: YoursPalette
   onAdjust: (deltaSeconds: number) => void
@@ -822,7 +838,7 @@ export function YoursWorkoutRestControlBar({
         lineLimit={1}
         fixedSize={true}
       >
-        {countdownText}
+        {useCountdown(deadlineMs)}
       </Text>
       <Spacer />
 
