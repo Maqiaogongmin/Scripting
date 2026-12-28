@@ -560,7 +560,7 @@ export function WorkoutModePage({
               {/* Full-width _LocalGymTopBar (height 48) */}
               <HStack
                 spacing={6}
-                padding={{ horizontal: 14 }}
+                padding={{ leading: 14, trailing: 56 }}
                 frame={{ maxWidth: "infinity", height: 48 }}
               >
                 <Button

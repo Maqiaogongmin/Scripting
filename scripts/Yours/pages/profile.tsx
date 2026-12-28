@@ -28,7 +28,7 @@ import {
   type VirtualNode,
 } from "scripting"
 import type { ProfileSummary, VolumeRange } from "../data/models"
-import { resolveLocale, t, uiText, type AppLocale, type LocaleSetting } from "../l10n/index"
+import { resolveLocale, t, type AppLocale, type LocaleSetting } from "../l10n/index"
 import type { ICloudBackupStatus } from "../runtime/scripting-adapters"
 import { PREF_KEYS, type ThemeModeSetting } from "../transfer/preferences"
 import { YoursGlassTabs } from "../ui/glass"
@@ -1428,7 +1428,6 @@ function AppearanceSegmentedControl({
 }
 
 export function ProfilePage({
-  onClose,
   summary,
   volumeRange,
   onChangeVolumeRange,
@@ -1442,7 +1441,6 @@ export function ProfilePage({
   palette,
   onOpenSheet,
 }: {
-  onClose: () => void
   summary: ProfileSummary
   volumeRange: VolumeRange
   onChangeVolumeRange: (range: VolumeRange) => void
@@ -1648,7 +1646,6 @@ export function ProfilePage({
             {t(locale, "profileTitle")}
           </Text>
           <Spacer />
-          <Button title={uiText(locale, "关闭脚本", "Close script", "スクリプトを閉じる")} action={onClose} buttonStyle="bordered" />
         </HStack>
 
         {/* YoursProfileCompanionCard */}

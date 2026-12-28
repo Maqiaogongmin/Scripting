@@ -6,7 +6,7 @@
 
 import { t, type AppLocale } from "../l10n/index"
 
-export const APP_VERSION = "1.0.1"
+export const APP_VERSION = "1.0.2"
 export const OFFICIAL_WEBSITE_URL = "https://yours-app.uk"
 export const PRIVACY_POLICY_URL = "https://yours-app.uk/privacy-policy.html"
 export const GITHUB_REPO_URL = "https://github.com/Maqiaogongmin/yours-app"

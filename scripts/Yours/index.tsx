@@ -647,7 +647,6 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
     ),
     profile: (
           <ProfilePage
-          onClose={() => dismiss()}
             summary={summary}
             volumeRange={volumeRange}
             onChangeVolumeRange={(r) => {
@@ -743,6 +742,8 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
         background={palette.bg}
         preferredColorScheme={themeMode === "system" ? undefined : themeMode}
       >
+        <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+          background={palette.bg} ignoresSafeArea={{ regions: "container", edges: "all" }} />
         {content}
 
         {/* Minimized in-progress workout floating bubble positioned clear of tab bar */}
@@ -855,6 +856,15 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
             onDismiss={() => setProfileSheet(null)}
           />
         ) : null}
+        <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topTrailing" }}>
+        <Button action={() => dismiss()} buttonStyle="plain"
+          accessibilityLabel={uiText(locale, "关闭脚本", "Close script", "スクリプトを閉じる")}
+          frame={{ width: 44, height: 44 }}
+          padding={{ trailing: 8, top: 4 }}
+        >
+          <Image systemName="xmark.circle.fill" font={24} foregroundStyle={palette.muted} />
+        </Button>
+        </VStack>
       </ZStack>
   )
 }

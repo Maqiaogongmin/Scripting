@@ -442,7 +442,7 @@ export function PlanPage({
           }}
         >
           {/* YoursPageHeader */}
-          <HStack padding={{ bottom: 14 }} frame={{ maxWidth: "infinity" }}>
+          <HStack padding={{ bottom: 14, trailing: 44 }} frame={{ maxWidth: "infinity" }}>
             <Text font={28} fontWeight="heavy" foregroundStyle={palette.fg}>
               {t(locale, "planTitle")}
             </Text>
