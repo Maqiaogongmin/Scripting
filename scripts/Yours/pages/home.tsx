@@ -187,28 +187,33 @@ export function HomePage({
         const viewW = Math.max(320, viewportGeo.size.width)
         const viewH = Math.max(680, viewportGeo.size.height)
         return (
+        <ZStack>
+          <ZStack
+            frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+            background={palette.bg}
+            ignoresSafeArea={{ regions: "container", edges: "all" }}
+            allowsHitTesting={false}
+          >
+            {mood ? (
+              <YoursWeatherScene
+                key={mood}
+                light={palette.brightness === "light"}
+                mood={mood}
+                paused={weatherPaused}
+                showMoodEmojis={showCalendar}
+                ledgeTop={(showCalendar ? DAY_CARD_TOP_Y : viewH) + viewportGeo.safeAreaInsets.top}
+                ledgeInset={LAYOUT.pageInset}
+              />
+            ) : null}
+          </ZStack>
           <ScrollView
             tint={palette.accent}
-            background={palette.bg}
             frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
           >
             <ZStack
               alignment="topLeading"
               frame={{ width: viewW, minHeight: viewH, alignment: "topLeading" }}
             >
-              {/* Layer 1: Weather sky + 60fps Lissajous mood emojis + ledge strictly aligned to topLeading (0, 0) */}
-              {mood ? (
-                <YoursWeatherScene
-                  key={mood}
-                  light={palette.brightness === "light"}
-                  mood={mood}
-                  paused={weatherPaused}
-                  showMoodEmojis={showCalendar}
-                  ledgeTop={showCalendar ? DAY_CARD_TOP_Y : viewH}
-                  ledgeInset={LAYOUT.pageInset}
-                />
-              ) : null}
-
               {/* Layer 2: Hero (158) + gap (16) + Day Card (exact y = DAY_CARD_TOP_Y) + Calendar */}
               <VStack
                 alignment="leading"
@@ -568,6 +573,7 @@ export function HomePage({
             </VStack>
           </ZStack>
         </ScrollView>
+        </ZStack>
         )
       }}
     </GeometryReader>
