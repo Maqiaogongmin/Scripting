@@ -45,7 +45,7 @@ import type { CustomExerciseRepository } from "../data/exercise-repo"
 import type { CustomExercise } from "../data/models"
 import { t, type AppLocale } from "../l10n/index"
 import { YoursHoldButton } from "../ui/glass"
-import { LAYOUT, type YoursPalette } from "../ui/theme"
+import { cardSurface, LAYOUT, type YoursPalette } from "../ui/theme"
 
 export interface ExerciseSheetRequest {
   exercise: CustomExercise | null
@@ -294,7 +294,7 @@ export function ExerciseLibraryPage({
             alignment="leading"
             spacing={0}
             frame={{ maxWidth: "infinity" }}
-            background={palette.surface}
+            background={cardSurface(palette)}
             clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
             overlay={<CardBorderOverlay radius={24} color={palette.border} />}
           >

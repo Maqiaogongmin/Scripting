@@ -26,7 +26,7 @@ import { formatLocalDateKey } from "../data/models"
 import { formatVolume } from "../data/stats"
 import type { HistoryChange, LocalTrainingRepository } from "../data/training-repo"
 import { t, uiText, type AppLocale } from "../l10n/index"
-import { YoursGlassCard, YoursHoldButton } from "../ui/glass"
+import { FrostedSurface, YoursGlassCard, YoursHoldButton } from "../ui/glass"
 import { MoodBurstOverlay, useMoodBurstController, YoursMoodPicker } from "../ui/mood-picker"
 import { SharePosterSheet } from "../ui/share-poster"
 import { LAYOUT, TYPOGRAPHY, type YoursPalette } from "../ui/theme"
@@ -129,11 +129,7 @@ export function HomePage({
   const cells: (number | null)[] = []
   for (let i = 0; i < leadingBlanks; i++) cells.push(null)
   for (let d = 1; d <= totalDays; d++) cells.push(d)
-  while (cells.length % 7 !== 0) cells.push(null)
-  const weeks: (number | null)[][] = []
-  for (let i = 0; i < cells.length; i += 7) {
-    weeks.push(cells.slice(i, i + 7))
-  }
+  while (cells.length < 42) cells.push(null)
 
   function shiftMonth(delta: number) {
     let m = calMonth + delta
@@ -203,7 +199,7 @@ export function HomePage({
     selectedDateKey !== todayKey || calMonth !== todayM || calYear !== todayY
 
   const HERO_TOP_PAD = 12
-  const HERO_HEIGHT = 158
+  const HERO_HEIGHT = 132
   const DAY_CARD_TOP_Y = HERO_TOP_PAD + HERO_HEIGHT + LAYOUT.componentGap
 
   return (
@@ -239,7 +235,20 @@ export function HomePage({
               alignment="topLeading"
               frame={{ width: viewW, minHeight: viewH, alignment: "topLeading" }}
             >
-              {/* Layer 2: Hero (158) + gap (16) + Day Card (exact y = DAY_CARD_TOP_Y) + Calendar */}
+              {showCalendar && !mood ? (
+                <Text
+                  font={Math.min(284, viewW * 0.66)}
+                  fontWeight="black" fontWidth="condensed" fixedSize={true}
+                  foregroundStyle={activeOrRecorded ? palette.accent : palette.fg}
+                  opacity={activeOrRecorded ? 0.32 : 0.07}
+                  monospacedDigit={true}
+                  frame={{ height: HERO_HEIGHT * 2 }}
+                  offset={{ x: -6, y: 26 }}
+                  allowsHitTesting={false}
+                >
+                  {String(day)}
+                </Text>
+              ) : null}
               <VStack
                 alignment="leading"
                 spacing={LAYOUT.componentGap}
@@ -250,22 +259,7 @@ export function HomePage({
                 }}
                 frame={{ width: viewW, alignment: "topLeading" }}
               >
-                {/* Hero header: giant date numeral (when calendar visible & no mood) + gear button */}
                 <HStack alignment="top" frame={{ height: showCalendar ? HERO_HEIGHT : 44 }}>
-                  {showCalendar && !mood ? (
-                    <Text
-                      font={Math.min(205, (viewW - 2 * LAYOUT.pageInset - 60) / 1.2)}
-                      fontWeight="black"
-                      fontWidth="condensed"
-                      fixedSize={true}
-                      foregroundStyle={activeOrRecorded ? palette.accent : palette.fg}
-                      opacity={activeOrRecorded ? 0.4 : 0.08}
-                      monospacedDigit={true}
-                      frame={{ height: HERO_HEIGHT }}
-                    >
-                      {String(day)}
-                    </Text>
-                  ) : null}
                   <Spacer />
                   <Button
                     action={() => {
@@ -291,39 +285,7 @@ export function HomePage({
                     spacing={0}
                     padding={{ horizontal: 20, vertical: 18 }}
                     frame={{ maxWidth: "infinity", alignment: "leading" }}
-                    glassEffect={{
-                      glass: UIGlass.regular()
-                        .tint(
-                          palette.brightness === "light"
-                            ? "rgba(255, 255, 255, 0.58)"
-                            : "rgba(36, 36, 49, 0.48)",
-                        )
-                        .interactive(true),
-                      shape: { type: "rect", cornerRadius: 28, style: "continuous" },
-                    }}
-                    overlay={
-                      <RoundedRectangle
-                        cornerRadius={28}
-                        style="continuous"
-                        fill="clear"
-                        stroke={{
-                          shapeStyle:
-                            palette.brightness === "dark"
-                              ? "rgba(255, 255, 255, 0.16)"
-                              : "rgba(255, 255, 255, 0.85)",
-                          strokeStyle: { lineWidth: 1 },
-                        }}
-                        allowsHitTesting={false}
-                      />
-                    }
-                    shadow={{
-                      color:
-                        palette.brightness === "dark"
-                          ? "rgba(0, 0, 0, 0.32)"
-                          : "rgba(0, 0, 0, 0.10)",
-                      radius: 26,
-                      y: 12,
-                    }}
+                    background={<FrostedSurface palette={palette} radius={28} />}
                     onTapGesture={
                       hasRecord
                         ? () => setShowDetail(true)
@@ -426,7 +388,7 @@ export function HomePage({
           {showCalendar ? (
             <YoursGlassCard glass={false} radius={26} padding={16} palette={palette}>
               <HStack spacing={10}>
-                <Text font={18} fontWeight="heavy" foregroundStyle={palette.fg}>
+                <Text font={18} fontWeight="heavy" fontWidth="condensed" foregroundStyle={palette.fg}>
                   {t(locale, "homeMonthTitle", { year: calYear, month: calMonth })}
                 </Text>
                 <Spacer />
@@ -485,7 +447,7 @@ export function HomePage({
 
               <LazyVGrid
                 columns={CALENDAR_COLUMNS}
-                spacing={4}
+                spacing={0}
                 padding={{ top: 6 }}
                 frame={{ maxWidth: "infinity" }}
               >

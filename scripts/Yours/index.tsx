@@ -83,7 +83,7 @@ import {
 } from "./transfer/server-sync-v2"
 import { exportVault, importVaultInbox } from "./transfer/vault-v1"
 import { useClock } from "./ui/workout-components"
-import { YoursBrandMark, YoursSideRail, YoursTabIcon } from "./ui/glass"
+import { YoursBrandMark, YoursBottomBar, YoursSideRail, YoursTabIcon } from "./ui/glass"
 import { getPalette, LAYOUT, TYPOGRAPHY } from "./ui/theme"
 import { evaluateRestTimer, formatRestCountdown, OVERTIME_HAPTIC_GAP_MS } from "./workout/rest-timer"
 import { WorkoutSessionController } from "./workout/session-controller"
@@ -775,18 +775,24 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
           reduceMotion={reduceMotion}
         />
       ) : null}
-      <TabView selection={tab} tabViewStyle="tabBarOnly" tabBarMinimizeBehavior="never" tint={palette.accent}>
-        {tabs.map(({ key, title }) => (
-          <Tab key={key} value={key} label={<Label title={title} icon={<YoursTabIcon tabKey={key} />} />}>
-            <ZStack toolbarVisibility={{ visibility: isLandscapeTablet ? "hidden" : "visible", bars: ["tabBar"] }}>
-              <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-                background={palette.bg} ignoresSafeArea={{ regions: "container", edges: "all" }}
-                allowsHitTesting={false} />
-              {pages[key]}
-            </ZStack>
-          </Tab>
-        ))}
-      </TabView>
+      <VStack spacing={0}>
+        <TabView selection={tab} tabViewStyle="tabBarOnly" tabBarMinimizeBehavior="never" tint={palette.accent}>
+          {tabs.map(({ key, title }) => (
+            <Tab key={key} value={key} label={<Label title={title} icon={<YoursTabIcon tabKey={key} />} />}>
+              <ZStack toolbarVisibility={{ visibility: "hidden", bars: ["tabBar"] }}>
+                <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+                  background={palette.bg} ignoresSafeArea={{ regions: "container", edges: "all" }}
+                  allowsHitTesting={false} />
+                {pages[key]}
+              </ZStack>
+            </Tab>
+          ))}
+        </TabView>
+        {!isLandscapeTablet ? (
+          <YoursBottomBar tabs={tabs} selected={tab.value} palette={palette} reduceMotion={reduceMotion}
+            onSelect={key => { if (tab.value !== key) tab.setValue(key) }} />
+        ) : null}
+      </VStack>
     </HStack>
   )
 

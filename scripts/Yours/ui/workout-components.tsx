@@ -37,6 +37,7 @@ import type { GymSetStatus } from "../workout/deck"
 import { SHEEN_MS, REST_STEP_SECONDS, formatRestCountdown, type RestTimerState } from "../workout/rest-timer"
 import { computeScrubberGeometry, type ScrubberGeometry } from "../workout/scrubber-geometry"
 import { type YoursPalette } from "./theme"
+import { FrostedSurface } from "./glass"
 
 export { computeScrubberGeometry }
 
@@ -801,25 +802,7 @@ export function YoursWorkoutRestControlBar({
       spacing={6}
       padding={{ leading: 16, trailing: 10, top: 10, bottom: 10 }}
       frame={{ maxWidth: "infinity" }}
-      glassEffect={{
-        glass: UIGlass.regular()
-          .tint(light ? "rgba(255, 255, 255, 0.78)" : "rgba(43, 43, 57, 0.78)")
-          .interactive(true),
-        shape: { type: "rect", cornerRadius: 22, style: "continuous" },
-      }}
-      overlay={
-        <RoundedRectangle
-          cornerRadius={22}
-          style="continuous"
-          fill="clear"
-          stroke={{
-            shapeStyle: light ? "rgba(255, 255, 255, 0.90)" : "rgba(255, 255, 255, 0.18)",
-            strokeStyle: { lineWidth: 1 },
-          }}
-          allowsHitTesting={false}
-        />
-      }
-      shadow={{ color: "rgba(0, 0, 0, 0.16)", radius: 14, y: 6 }}
+      background={<FrostedSurface palette={palette} radius={22} />}
     >
       <Text
         font={34}

@@ -33,7 +33,7 @@ import type { ICloudBackupStatus } from "../runtime/scripting-adapters"
 import { PREF_KEYS, type ThemeModeSetting } from "../transfer/preferences"
 import { YoursGlassTabs } from "../ui/glass"
 import { YoursRollingNumber } from "../ui/rolling-number"
-import { LAYOUT, type YoursPalette } from "../ui/theme"
+import { cardSurface, LAYOUT, type YoursPalette } from "../ui/theme"
 import {
   APP_VERSION,
   buildSkillsFullPrompt,
@@ -135,7 +135,7 @@ function YoursSurfaceCard({
       spacing={0}
       padding={padding}
       frame={{ maxWidth: "infinity", alignment: "leading" }}
-      background={palette.surface}
+      background={cardSurface(palette)}
       clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
       overlay={<CardBorderOverlay radius={24} color={palette.border} />}
     >

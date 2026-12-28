@@ -78,6 +78,15 @@ export const DARK_PALETTE: YoursPalette = {
   segmentedTrack: "#F2F0ED0F",
 }
 
+// Opaque so swipe actions stay concealed until the card moves.
+export function cardSurface(palette: YoursPalette) {
+  return {
+    colors: [palette.brightness === "dark" ? "#282835" as const : "#FAFAFB" as const, palette.surface],
+    startPoint: "top" as const,
+    endPoint: "bottom" as const,
+  }
+}
+
 export const RADII = {
   sm: 10,
   md: 14,

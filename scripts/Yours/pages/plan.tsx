@@ -40,7 +40,7 @@ import { normalizeRecordMode, normalizeTargetSetsForRecordMode } from "../data/m
 import type { LocalTrainingRepository } from "../data/training-repo"
 import { t, type AppLocale } from "../l10n/index"
 import { YoursGlassTabs } from "../ui/glass"
-import { LAYOUT, type YoursPalette } from "../ui/theme"
+import { cardSurface, LAYOUT, type YoursPalette } from "../ui/theme"
 import { selectedExerciseBlocks } from "../data/exercise-identity"
 import { ExercisePickerView } from "./exercises"
 
@@ -220,7 +220,7 @@ function SwipeActionsPlanCard({
         spacing={12}
         padding={16}
         frame={{ maxWidth: "infinity", minHeight: 110, alignment: "leading" }}
-        background={palette.surface}
+        background={cardSurface(palette)}
         clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
         overlay={<CardBorderOverlay radius={24} color={palette.border} />}
         offset={{ x: slideX, y: 0 }}

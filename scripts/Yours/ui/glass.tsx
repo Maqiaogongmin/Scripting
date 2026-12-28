@@ -43,13 +43,57 @@ const railItemHeight = 68
 const railGap = 8
 const railStep = railItemHeight + railGap
 
-export function YoursSideRail({ tabs, selected, onSelect, palette, reduceMotion }: {
+type NavigationProps = {
   tabs: readonly { key: TabIconKey; title: string }[]
   selected: string
   onSelect: (key: TabIconKey) => void
   palette: YoursPalette
   reduceMotion: boolean
-}) {
+}
+
+export function FrostedSurface({ palette, radius }: { palette: YoursPalette; radius: number }) {
+  const dark = palette.brightness === "dark"
+  return (
+    <RoundedRectangle
+      cornerRadius={radius} style="continuous" fill="thinMaterial"
+      overlay={<RoundedRectangle cornerRadius={radius} style="continuous"
+        fill={dark ? "rgba(32,32,45,0.80)" : "rgba(255,255,255,0.62)"}
+        stroke={{ shapeStyle: dark ? "rgba(255,255,255,0.15)" : "rgba(31,26,23,0.09)", strokeStyle: { lineWidth: 1 } }} />}
+      shadow={{ color: dark ? "rgba(0,0,0,0.28)" : "rgba(0,0,0,0.09)", radius: 16, y: 8 }}
+      allowsHitTesting={false}
+    />
+  )
+}
+
+export function YoursBottomBar({ tabs, selected, onSelect, palette, reduceMotion }: NavigationProps) {
+  return (
+    <VStack padding={{ horizontal: 14, bottom: 6 }}>
+      <ZStack background={<FrostedSurface palette={palette} radius={31} />}>
+        <HStack spacing={2} padding={4}>
+          {tabs.map(({ key, title }) => {
+            const active = key === selected
+            const ink = active ? palette.accent : palette.muted
+            return (
+              <Button key={key} buttonStyle="plain" action={() => onSelect(key)}>
+                <VStack spacing={3} frame={{ maxWidth: "infinity", height: 54 }}
+                  foregroundStyle={ink}
+                  background={active ? { color: palette.accent, opacity: 0.15 } : "clear"}
+                  clipShape={{ type: "capsule", style: "continuous" }}
+                  contentShape={{ type: "rect", cornerRadius: 0 }}
+                  animation={reduceMotion ? undefined : { animation: Animation.easeOut(0.16), value: active }}>
+                  <YoursTabIcon tabKey={key} />
+                  <Text font={11} fontWeight="semibold" lineLimit={1} foregroundStyle={ink}>{title}</Text>
+                </VStack>
+              </Button>
+            )
+          })}
+        </HStack>
+      </ZStack>
+    </VStack>
+  )
+}
+
+export function YoursSideRail({ tabs, selected, onSelect, palette, reduceMotion }: NavigationProps) {
   const [dragY, setDragY] = useState<number | null>(null)
   const clampY = (y: number) => Math.max(0, Math.min((tabs.length - 1) * railStep, y - railItemHeight / 2))
   const y = dragY ?? tabs.findIndex(item => item.key === selected) * railStep
@@ -59,16 +103,12 @@ export function YoursSideRail({ tabs, selected, onSelect, palette, reduceMotion 
       <ZStack
         alignment="top"
         padding={4}
-        glassEffect={{ glass: UIGlass.regular(), shape: { type: "rect", cornerRadius: 22 } }}
+        background={<FrostedSurface palette={palette} radius={22} />}
       >
         <RoundedRectangle
           cornerRadius={18}
-          fill="clear"
+          fill={{ color: palette.accent, opacity: 0.15 }}
           frame={{ width: 80, height: railItemHeight }}
-          glassEffect={{
-            glass: UIGlass.regular().tint(palette.accentSoft).interactive(true),
-            shape: { type: "rect", cornerRadius: 18 },
-          }}
           offset={{ x: 0, y }}
           animation={reduceMotion || dragY !== null ? undefined : { animation: Animation.easeOut(0.16), value: y }}
           allowsHitTesting={false}
@@ -140,51 +180,24 @@ export function YoursGlassCard({
   padding = LAYOUT.cardPadding,
   radius = RADII.card,
   glass = false,
-  interactive = false,
   palette,
 }: {
   children?: GlassChild | GlassChild[]
   padding?: number
   radius?: number
   glass?: boolean
-  interactive?: boolean
   palette: YoursPalette
 }) {
   const normalized = normalizeChildren(children)
-  if (glass) {
-    return (
-      <VStack
-        alignment="leading"
-        spacing={LAYOUT.compactGap}
-        padding={padding}
-        glassEffect={{
-          glass: interactive ? UIGlass.regular().interactive(true) : UIGlass.regular(),
-          shape: { type: "rect", cornerRadius: radius, style: "continuous" },
-        }}
-      >
+  return (
+    <ZStack background={glass ? <FrostedSurface palette={palette} radius={radius} /> : (
+      <RoundedRectangle cornerRadius={radius} style="continuous" fill={palette.surface}
+        stroke={{ shapeStyle: palette.border, strokeStyle: { lineWidth: 0.8 } }} />
+    )}>
+      <VStack alignment="leading" spacing={LAYOUT.compactGap} padding={padding}>
         {normalized}
       </VStack>
-    )
-  }
-  return (
-    <VStack
-      alignment="leading"
-      spacing={LAYOUT.compactGap}
-      padding={padding}
-      background={palette.surface}
-      clipShape={{ type: "rect", cornerRadius: radius, style: "continuous" }}
-      overlay={
-        <RoundedRectangle
-          cornerRadius={radius}
-          style="continuous"
-          fill="clear"
-          stroke={{ shapeStyle: palette.border, strokeStyle: { lineWidth: 0.5 } }}
-          allowsHitTesting={false}
-        />
-      }
-    >
-      {normalized}
-    </VStack>
+    </ZStack>
   )
 }
 
