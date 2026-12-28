@@ -19,6 +19,14 @@ export interface RestTimerState {
   highlightUntilMs: number | null
 }
 
+export const SHEEN_MS = 1000
+
+export function sheenStart(timer: RestTimerState, index: number, now: number): number | null {
+  if (!timer.active || timer.targetFlat !== index || timer.highlightUntilMs == null) return null
+  const start = timer.highlightUntilMs - OVERTIME_HIGHLIGHT_MS
+  return now >= start && now < start + SHEEN_MS ? start : null
+}
+
 export interface RestTimerSnapshot {
   active: boolean
   targetFlat: number | null

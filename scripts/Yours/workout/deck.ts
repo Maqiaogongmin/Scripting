@@ -145,10 +145,12 @@ export function deckPosition(start: number, dx: number, width: number, count: nu
   return edge + (raw - edge) * 0.3
 }
 
-export function deckLayers(position: number, count: number) {
+export function deckLayers(position: number, count: number, dragging = false) {
   const front = Math.max(0, Math.min(count - 1, Math.floor(position)))
+  // Retain the outgoing card across integer crossings, not while idle.
+  const first = dragging ? Math.max(0, Math.floor(position - 1.35) + 1) : front
   const layers = []
-  for (let index = Math.min(count - 1, front + 4); index >= front; index--) {
+  for (let index = Math.min(count - 1, front + 4); index >= first; index--) {
     const d = index - position
     if (d >= 3.8) continue
     const contentOpacity = Math.max(0, Math.min(1, 1 - (d - 0.12) / 0.75))
@@ -190,7 +192,7 @@ export function computeCardPose(
       offsetY: t * 28,
       scale: 1,
       rotateZDeg: -t * 15,
-      rotateYDeg: Math.min(24, t * 24),
+      rotateYDeg: t * 24,
       opacity: t > 1.0 ? Math.max(0, Math.min(1, 1 - (t - 1.0) * 1.2)) : 1,
       dim: 0,
     }

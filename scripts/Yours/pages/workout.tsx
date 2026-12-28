@@ -31,6 +31,7 @@ import { normalizeRecordMode, normalizeTargetSetsForRecordMode } from "../data/m
 import { formatDuration } from "../data/stats"
 import { t, uiText, type AppLocale } from "../l10n/index"
 import { YoursGlassTabs } from "../ui/glass"
+import { sheenStart } from "../workout/rest-timer"
 import { MoodBurstOverlay, useMoodBurstController, YoursMoodPicker } from "../ui/mood-picker"
 import { LAYOUT, type YoursPalette } from "../ui/theme"
 import {
@@ -195,7 +196,6 @@ export function WorkoutModePage({
   const [finishing, setFinishing] = useState(false)
   const [finishError, setFinishError] = useState<string | null>(null)
   const [successFlash, setSuccessFlash] = useState(false)
-  const [sheenTriggerId, setSheenTriggerId] = useState(0)
   const dwellTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const burst = useMoodBurstController(reduceMotion)
 
@@ -220,7 +220,7 @@ export function WorkoutModePage({
         return
       }
       controller.tickRest()
-      setSheenTriggerId(n => n + 1)
+      setTick(n => n + 1)
     }
     check(deadline)
     return () => clearTimeout(id)
@@ -554,6 +554,7 @@ export function WorkoutModePage({
         const parallaxDx = (currentIdx - effectivePos) * 70
         const previewIndex = Math.max(0, Math.min(cards.length - 1, Math.round(effectivePos)))
         const settled = dragX === 0 && scrubPos == null
+        const interactive = !successFlash && !controller.saving
 
         return (
           <ZStack
@@ -822,6 +823,7 @@ export function WorkoutModePage({
               ) : (
                 <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
                   {/* Full-width Scrubber */}
+                  <VStack spacing={0} allowsHitTesting={interactive}>
                   <YoursWorkoutScrubber
                     items={scrubberItems}
                     setsPerExercise={setsPerExercise}
@@ -841,6 +843,7 @@ export function WorkoutModePage({
                       setTick((n) => n + 1)
                     }}
                   />
+                  </VStack>
 
                   {/* Centered 3D Folded Deck Stage — stationary gesture host */}
                   <Spacer />
@@ -851,6 +854,7 @@ export function WorkoutModePage({
                       frame={{ maxWidth: "infinity", height: cardHeight + 76 }}
                       background="rgba(0, 0, 0, 0.001)"
                       contentShape={{ type: "rect", cornerRadius: 0 }}
+                      allowsHitTesting={interactive}
                       simultaneousGesture={DragGesture({ minDistance: 10, coordinateSpace: "global" })
                         .onChanged((val) => {
                           const dx = val.translation.width
@@ -880,10 +884,11 @@ export function WorkoutModePage({
                           }
                         })}
                     >
-                      {deckLayers(effectivePos, cards.length).map(({ index, d, contentOpacity }) => {
+                      {deckLayers(effectivePos, cards.length, !settled).map(({ index, d, contentOpacity }) => {
                         const card = cards[index]
                         const pose = computeCardPose(d, cardStageW, cardHeight)
-                        const editable = settled && index === currentIdx
+                        const editable = interactive && settled && index === currentIdx
+                        const sheen = reduceMotion ? null : sheenStart(controller.restTimer, index, Date.now())
                         const resting = isRestingActive && restTargetFlat === index
                         return (
                           <ZStack
@@ -950,10 +955,7 @@ export function WorkoutModePage({
                                 ) : null}
 
                                 {/* Rest-complete diagonal specular sheen */}
-                                {editable ? <YoursWorkoutSheenOverlay
-                                  triggerId={sheenTriggerId}
-                                  reduceMotion={reduceMotion}
-                                /> : null}
+                                {sheen != null ? <YoursWorkoutSheenOverlay startMs={sheen} /> : null}
                               </ZStack>
                               ) : undefined}
                             </YoursWorkoutCardSurface>

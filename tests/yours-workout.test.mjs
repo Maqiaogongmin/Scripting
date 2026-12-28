@@ -21,8 +21,24 @@ const { LocalTrainingRepository } = await import("../scripts/Yours/data/training
 const { WorkoutSessionController } = await import("../scripts/Yours/workout/session-controller.ts")
 const { computeCardPose, resolveDeckDropIndex, deckPosition, deckLayers } = await import("../scripts/Yours/workout/deck.ts")
 const { computeScrubberGeometry } = await import("../scripts/Yours/workout/scrubber-geometry.ts")
-const { adjustRestTimer, evaluateRestTimer, startRestTimer } = await import("../scripts/Yours/workout/rest-timer.ts")
+const { sheenStart, SHEEN_MS, adjustRestTimer, evaluateRestTimer, startRestTimer } = await import("../scripts/Yours/workout/rest-timer.ts")
 hooks.deregister()
+
+test("sheen follows the rest target without replay on remount", () => {
+  const timer = startRestTimer(0, 5, 2, 1)
+  assert.equal(sheenStart(timer, 2, 4999), null)
+  const { nextState } = evaluateRestTimer(timer, 5000)
+  assert.equal(sheenStart(nextState, 1, 5000), null)
+  assert.equal(sheenStart(nextState, 2, 5400), 5000)
+  assert.equal(sheenStart(nextState, 2, 5000 + SHEEN_MS), null)
+  assert.equal(sheenStart(adjustRestTimer(nextState, 15, 5100), 2, 5200), null)
+})
+
+test("drag retains departing layer across a card boundary without extra idle layers", () => {
+  for (const p of [1.99, 2, 2.34]) assert.equal(deckLayers(p, 5, true).at(-1).index, 1)
+  assert.equal(deckLayers(2.36, 5, true).at(-1).index, 2)
+  assert.equal(deckLayers(2, 5).at(-1).index, 2)
+})
 
 test("rest ticks do not invalidate the app, haptics fire once, and elapsed time freezes at finish", () => {
   let changes = 0, haptics = 0

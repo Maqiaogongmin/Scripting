@@ -34,7 +34,7 @@ import {
 } from "scripting"
 import { t, type AppLocale } from "../l10n/index"
 import type { GymSetStatus } from "../workout/deck"
-import { REST_STEP_SECONDS, formatRestCountdown, type RestTimerState } from "../workout/rest-timer"
+import { SHEEN_MS, REST_STEP_SECONDS, formatRestCountdown, type RestTimerState } from "../workout/rest-timer"
 import { computeScrubberGeometry, type ScrubberGeometry } from "../workout/scrubber-geometry"
 import { type YoursPalette } from "./theme"
 
@@ -673,36 +673,28 @@ function drawWaveCapAndCrest(
   const { width: w, height: h } = size
   if (w <= 0 || h <= 0) return
   const lvl = Math.max(0, Math.min(1, level))
-  if (lvl <= 0.005) return
+  if (lvl <= 0.001 || lvl >= 0.999) return
 
-  const amp = flat ? 0 : 4.5
-  const wave = 90
-  const phase = (time / 2.6) % 1
-  const top = lvl >= 0.998 ? 2 : Math.max(2, h * (1 - lvl) - amp)
+  const amp = 4.5
+  const top = h * (1 - lvl) - 2 * amp
+  const phase = ((time / 2.6) % 1) * 2 * Math.PI
+  const y = (x: number) => flat ? top : top + amp * Math.sin(x * (2 * Math.PI / 90) + phase)
 
-  // Soft frosted wave cap bridging seamlessly into the blurred body below
+  // Stroke the open crest, then close the same path into the frost mask.
   ctx.beginPath()
-  ctx.moveTo(0, top + 18)
-  ctx.lineTo(0, top)
-  for (let x = 0; x <= w; x += 4) {
-    const y = top + (flat ? 0 : amp * Math.sin((x / wave + phase) * 2 * Math.PI))
-    ctx.lineTo(x, y)
+  ctx.moveTo(0, y(0))
+  if (!flat) {
+    for (let x = 3; x < w; x += 3) ctx.lineTo(x, y(x))
   }
-  ctx.lineTo(w, top + 18)
-  ctx.closePath()
-  ctx.fillStyle = light ? "rgba(255, 250, 242, 0.72)" : "rgba(36, 36, 49, 0.68)"
-  ctx.fill()
-
-  // Crisp luminous sine-wave meniscus highlight
-  ctx.beginPath()
-  for (let x = 0; x <= w; x += 4) {
-    const y = top + (flat ? 0 : amp * Math.sin((x / wave + phase) * 2 * Math.PI))
-    if (x === 0) ctx.moveTo(x, y)
-    else ctx.lineTo(x, y)
-  }
+  ctx.lineTo(w, y(w))
   ctx.strokeStyle = light ? "rgba(255, 255, 255, 0.92)" : "rgba(255, 255, 255, 0.45)"
   ctx.lineWidth = 2
   ctx.stroke()
+  ctx.lineTo(w, top + 4 * amp)
+  ctx.lineTo(0, top + 4 * amp)
+  ctx.closePath()
+  ctx.fillStyle = light ? "rgba(255, 250, 242, 0.72)" : "rgba(36, 36, 49, 0.68)"
+  ctx.fill()
 }
 
 /**
@@ -917,30 +909,14 @@ export function YoursWorkoutRestControlBar({
   )
 }
 
-export function YoursWorkoutSheenOverlay({
-  triggerId,
-  reduceMotion,
-}: {
-  triggerId: number
-  reduceMotion: boolean
-}) {
-  const [playing, setPlaying] = useState(false)
-  const startMsRef = useRef(0)
-  const lastTriggerRef = useRef(triggerId)
-
+export function YoursWorkoutSheenOverlay({ startMs }: { startMs: number }) {
+  const [finished, setFinished] = useState<number | null>(null)
   useEffect(() => {
-    if (triggerId > lastTriggerRef.current) {
-      lastTriggerRef.current = triggerId
-      if (!reduceMotion) {
-        startMsRef.current = Date.now()
-        setPlaying(true)
-        const timer = setTimeout(() => setPlaying(false), 1050)
-        return () => clearTimeout(timer)
-      }
-    }
-  }, [triggerId, reduceMotion])
+    const id = setTimeout(() => setFinished(startMs), Math.max(0, startMs + SHEEN_MS - Date.now()))
+    return () => clearTimeout(id)
+  }, [startMs])
 
-  if (!playing) return null
+  if (finished === startMs) return null
 
   return (
     <TimelineCanvas
@@ -948,8 +924,8 @@ export function YoursWorkoutSheenOverlay({
       allowsHitTesting={false}
       frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       draw={(ctx, size) => {
-        const elapsed = Date.now() - startMsRef.current
-        const progress = Math.max(0, Math.min(1, elapsed / 1000))
+        const elapsed = Date.now() - startMs
+        const progress = Math.max(0, Math.min(1, elapsed / SHEEN_MS))
         if (progress >= 1) return
         const eased = 1 - Math.pow(1 - progress, 2)
         const sweepX = -size.width * 0.7 + size.width * 2.0 * eased
@@ -957,10 +933,10 @@ export function YoursWorkoutSheenOverlay({
 
         ctx.save()
         ctx.translate(sweepX + bandW * 0.5, size.height * 0.5)
-        ctx.rotate(-0.31)
+        ctx.rotate(Math.atan(0.3249))
         const grad = ctx.createLinearGradient(-bandW * 0.5, 0, bandW * 0.5, 0)
         grad.addColorStop(0, "rgba(255, 255, 255, 0)")
-        grad.addColorStop(0.5, "rgba(255, 255, 255, 0.58)")
+        grad.addColorStop(0.5, "rgba(255, 255, 255, 0.65)")
         grad.addColorStop(1, "rgba(255, 255, 255, 0)")
         ctx.fillStyle = grad
         ctx.fillRect(-bandW * 0.5, -size.height * 0.7, bandW, size.height * 1.4)
