@@ -27,11 +27,32 @@ const {
   hasExactExerciseNameMatch,
   localizedBuiltInExercise,
   localizedExerciseCategory,
+  selectedExerciseBlocks,
   matchesExerciseQuery,
   splitHighlightRuns,
 } = await import("../scripts/Yours/data/exercise-identity.ts")
 const { volumeRangeStart } = await import("../scripts/Yours/data/stats.ts")
 hooks.deregister()
+
+test("picker distinguishes namesakes and targets only the last repeated block", () => {
+  const library = [
+    { id: 1, syncId: 'a', chineseName: '卧推', englishName: 'Bench Press' },
+    { id: 2, syncId: 'b', chineseName: '卧推', englishName: 'Machine Press' },
+  ]
+  const actions = [{ exerciseId: 1 }, { exerciseSyncId: 'b', exerciseId: 1 }, { exerciseId: 1 }]
+  assert.deepEqual([...selectedExerciseBlocks(actions, library)], [[1, 2], [2, 1]])
+  assert.deepEqual([...selectedExerciseBlocks(actions.slice(0, 2), library)], [[1, 0], [2, 1]])
+  const legacy = [{ exerciseName: '卧推' }, { exerciseName: ' BENCH  press ' }]
+  assert.deepEqual([...selectedExerciseBlocks(legacy, library)], [[1, 1]])
+  assert.equal(selectedExerciseBlocks(legacy.slice(0, 1), library).size, 0)
+})
+
+test("exercise search combines equipment and name in any order", () => {
+  const ex = { chineseName: '卧推', englishName: 'Bench Press', equipment: '杠铃', bodyPart: '胸', isCustom: true }
+  assert.ok(matchesExerciseQuery(ex, ' 杠铃  BENCH '))
+  assert.ok(matchesExerciseQuery(ex, '卧推 杠铃'))
+  assert.ok(!matchesExerciseQuery(ex, '哑铃 卧推'))
+})
 
 function createNodeDbAdapter() {
   const db = new DatabaseSync(":memory:")

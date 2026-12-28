@@ -1003,8 +1003,8 @@ export function ExercisePickerView({
   exercises,
   locale,
   palette,
-  allowMultiple = false,
-  selectedNames = [],
+  selectedBlocks,
+  selectedCount = 0,
   onPick,
   onToggle,
   onCancel,
@@ -1013,13 +1013,14 @@ export function ExercisePickerView({
   exercises: CustomExercise[]
   locale: AppLocale
   palette: YoursPalette
-  allowMultiple?: boolean
-  selectedNames?: readonly string[]
+  selectedBlocks?: ReadonlyMap<number, number>
+  selectedCount?: number
   onPick?: (exercise: CustomExercise) => void
   onToggle?: (exercise: CustomExercise) => void
   onCancel: () => void
 }) {
   const [query, setQuery] = useState("")
+  const allowMultiple = selectedBlocks != null
   const filtered = exercises.filter((e) => matchesExerciseQuery(e, query, locale))
   const accentBg = softAccentBg(palette)
   const successBg = softSuccessBg(palette)
@@ -1058,7 +1059,7 @@ export function ExercisePickerView({
             foregroundStyle="#FFFFFF"
             padding={{ trailing: 4 }}
           >
-            {t(locale, "planSelectedCount", { count: selectedNames.length })}
+            {t(locale, "planSelectedCount", { count: selectedCount })}
           </Text>
         ) : null}
       </HStack>
@@ -1137,11 +1138,7 @@ export function ExercisePickerView({
               const categoryText = resolveExerciseCategoryText(ex, locale)
               const summaryText = resolveExerciseSummaryText(ex, locale)
               const fullSummary = [categoryText, summaryText].filter(Boolean).join(" · ")
-              const added =
-                allowMultiple &&
-                selectedNames.some(
-                  (n) => n === ex.chineseName || n === ex.englishName || n === displayName
-                )
+              const added = selectedBlocks?.has(ex.id)
               const abbr = resolveExerciseAbbr(ex, locale)
 
               return (

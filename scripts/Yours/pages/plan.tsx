@@ -41,6 +41,7 @@ import type { LocalTrainingRepository } from "../data/training-repo"
 import { t, type AppLocale } from "../l10n/index"
 import { YoursGlassTabs } from "../ui/glass"
 import { LAYOUT, type YoursPalette } from "../ui/theme"
+import { selectedExerciseBlocks } from "../data/exercise-identity"
 import { ExercisePickerView } from "./exercises"
 
 const EDIT_GRID_COLUMNS = Array.from({ length: 2 }, () => ({
@@ -1433,24 +1434,14 @@ function DayEditView({
         exercises={exercises}
         locale={locale}
         palette={palette}
-        allowMultiple={true}
-        selectedNames={actions.map((a) => a.exerciseName)}
+        selectedBlocks={selectedExerciseBlocks(actions, exercises)}
+        selectedCount={actions.length}
         onCancel={() => setPicking(false)}
         onToggle={(ex) => {
           const name = ex.chineseName || ex.englishName
           setActions((prev) => {
-            const exists = prev.some(
-              (a) =>
-                a.exerciseName === name ||
-                (ex.englishName && a.exerciseName === ex.englishName)
-            )
-            if (exists) {
-              return prev.filter(
-                (a) =>
-                  a.exerciseName !== name &&
-                  (!ex.englishName || a.exerciseName !== ex.englishName)
-              )
-            }
+            const index = selectedExerciseBlocks(prev, exercises).get(ex.id)
+            if (index != null) return prev.filter((_, i) => i !== index)
             return [
               ...prev,
               {

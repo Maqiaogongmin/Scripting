@@ -5,7 +5,7 @@
 // - lib/redesign/localization/built_in_exercise_localizations.dart
 // - lib/redesign/localization/generated_built_in_exercises.dart
 
-import type { CustomExercise } from "./models"
+import type { CustomExercise, TrainingAction } from "./models"
 
 export const EXERCISE_BODY_PART_PRESETS = ["胸", "背", "腿", "肩", "手臂", "核心", "全身"] as const
 export const EXERCISE_EQUIPMENT_PRESETS = ["杠铃", "哑铃", "绳索", "器械", "自重", "壶铃"] as const
@@ -210,6 +210,27 @@ export function normalizeExerciseName(name: string): string {
   return name.trim().replace(/\s+/g, " ").toLowerCase()
 }
 
+// Map each library entry to its last block. Name-only legacy rows must be unambiguous.
+export function selectedExerciseBlocks(actions: readonly TrainingAction[], exercises: readonly CustomExercise[]) {
+  const selected = new Map<number, number>()
+  const legacy = new Map<string, number | null>()
+  if (actions.some(a => !a.exerciseSyncId && a.exerciseId == null)) {
+    for (const ex of exercises) {
+      for (const name of [ex.chineseName, ex.englishName]) {
+        const key = normalizeExerciseName(name)
+        if (key) legacy.set(key, legacy.has(key) && legacy.get(key) !== ex.id ? null : ex.id)
+      }
+    }
+  }
+  actions.forEach((a, index) => {
+    const id = a.exerciseSyncId
+      ? exercises.find(ex => ex.syncId === a.exerciseSyncId)?.id
+      : a.exerciseId ?? legacy.get(normalizeExerciseName(a.exerciseName))
+    if (id != null) selected.set(id, index)
+  })
+  return selected
+}
+
 export function standardizeBodyPart(raw: string | null | undefined): string {
   if (!raw) return ""
   const trimmed = raw.trim()
@@ -328,7 +349,7 @@ export function matchesExerciseQuery(
   ]
     .join(" ")
     .toLowerCase()
-  return haystack.includes(q)
+  return q.split(/\s+/).every(term => haystack.includes(term))
 }
 
 export interface ExercisePartGroup<T> {
