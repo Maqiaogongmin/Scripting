@@ -28,7 +28,7 @@ import {
   type VirtualNode,
 } from "scripting"
 import type { ProfileSummary, VolumeRange } from "../data/models"
-import { resolveLocale, t, type AppLocale, type LocaleSetting } from "../l10n/index"
+import { resolveLocale, t, uiText, type AppLocale, type LocaleSetting } from "../l10n/index"
 import type { ICloudBackupStatus } from "../runtime/scripting-adapters"
 import { PREF_KEYS, type ThemeModeSetting } from "../transfer/preferences"
 import { YoursGlassTabs } from "../ui/glass"
@@ -509,7 +509,7 @@ function YoursDataManagementView({
             </HStack>
 
             <VStack frame={{ height: 16 }} />
-            <HStack spacing={10} frame={{ maxWidth: "infinity" }}>
+            <VStack spacing={10} frame={{ maxWidth: "infinity" }}>
               <YoursDataActionButton
                 icon="square.and.arrow.up"
                 label={t(locale, "dataBackupAndShare")}
@@ -539,7 +539,7 @@ function YoursDataManagementView({
                   }}
                 />
               </VStack>
-            </HStack>
+            </VStack>
 
             <Text font={12} foregroundStyle={palette.subtle} padding={{ top: 10 }}>
               {t(locale, "dataBackupPlaintextNote")}
@@ -1428,6 +1428,7 @@ function AppearanceSegmentedControl({
 }
 
 export function ProfilePage({
+  onClose,
   summary,
   volumeRange,
   onChangeVolumeRange,
@@ -1441,6 +1442,7 @@ export function ProfilePage({
   palette,
   onOpenSheet,
 }: {
+  onClose: () => void
   summary: ProfileSummary
   volumeRange: VolumeRange
   onChangeVolumeRange: (range: VolumeRange) => void
@@ -1641,9 +1643,13 @@ export function ProfilePage({
         }}
       >
         {/* YoursPageHeader */}
-        <Text font={28} fontWeight="bold" foregroundStyle={palette.fg} padding={{ bottom: 14 }}>
-          {t(locale, "profileTitle")}
-        </Text>
+        <HStack padding={{ bottom: 14 }}>
+          <Text font={28} fontWeight="bold" foregroundStyle={palette.fg}>
+            {t(locale, "profileTitle")}
+          </Text>
+          <Spacer />
+          <Button title={uiText(locale, "关闭脚本", "Close script", "スクリプトを閉じる")} action={onClose} buttonStyle="bordered" />
+        </HStack>
 
         {/* YoursProfileCompanionCard */}
         <YoursSurfaceCard padding={18} palette={palette}>

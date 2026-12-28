@@ -25,7 +25,7 @@ const { CustomExerciseRepository } = await import("../scripts/Yours/data/exercis
 const { createMemoryStore, PREF_KEYS, shouldBackupPreference } = await import(
   "../scripts/Yours/transfer/preferences.ts"
 )
-const { applyStagedRestoreIfPending, createBackupZip, stageRestoreBackup, validateExtractedBackup } =
+const { activeDataDir, restoreLive, applyStagedRestoreIfPending, createBackupZip, stageRestoreBackup, validateExtractedBackup } =
   await import("../scripts/Yours/transfer/backup-v1.ts")
 const { exportVault, importVaultInbox } = await import("../scripts/Yours/transfer/vault-v1.ts")
 const { runServerSync } = await import("../scripts/Yours/transfer/server-sync-v2.ts")
@@ -162,6 +162,28 @@ function createMemFs() {
     },
   }
 }
+
+test("live restore activates only readable databases and preserves the open files", async () => {
+  const fs = createMemFs()
+  const store = createMemoryStore()
+  await fs.writeBytes('/data/local_training.sqlite', new Uint8Array([1]))
+  await fs.writeBytes('/data/custom_exercises.sqlite', new Uint8Array([2]))
+  await createBackupZip({ fs, dataDir: '/data', tempDir: '/tmp', outputZipPath: '/backup.zip', store })
+  await fs.writeBytes('/data/local_training.sqlite', new Uint8Array([3]))
+  const write = fs.writeBytes.bind(fs)
+  fs.writeBytes = async (path, bytes) => {
+    await write(path, bytes)
+    if (path.endsWith('/staged-restore.zip')) fs.copyZip('/backup.zip', path)
+  }
+  const restore = verify => restoreLive(fs, '/data', '/tmp', '/backup.zip', store, verify)
+  await assert.rejects(restore(async () => { throw Error('unreadable') }), /unreadable/)
+  assert.equal(activeDataDir('/data', store), '/data')
+  await restore(async dir => {
+    assert.equal((await fs.readBytes(`${dir}/local_training.sqlite`))[0], 1)
+  })
+  assert.notEqual(activeDataDir('/data', store), '/data')
+  assert.equal((await fs.readBytes('/data/local_training.sqlite'))[0], 3)
+})
 
 test("backup v1 manifest excludes Keychain tokens and supports staged restore validation", async () => {
   const fs = createMemFs()

@@ -67,7 +67,8 @@ import {
   applyStagedRestoreIfPending,
   createBackupZip,
   joinPath,
-  stageRestoreBackup,
+  activeDataDir,
+  restoreLive,
   TRAINING_DB_FILENAME,
 } from "./transfer/backup-v1"
 import {
@@ -96,11 +97,16 @@ function emptySummary(): ProfileSummary {
   }
 }
 
-function YoursApp({ isLandscapeTablet }: { isLandscapeTablet: boolean }) {
+function YoursRoot({ wide }: { wide: boolean }) {
+  const [dir, setDir] = useState(() => activeDataDir(getYoursDataDir(), createStorageAdapter()))
+  return <YoursApp key={dir} dataDir={dir} isLandscapeTablet={wide} reload={setDir} />
+}
+
+function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: boolean; dataDir: string; reload: (dir: string) => void }) {
   const store = useMemo(() => createStorageAdapter(), [])
   const backupFs = useMemo(() => createBackupFsAdapter(), [])
   const vaultFs = useMemo(() => createVaultFsAdapter(), [])
-  const dataDir = useMemo(() => getYoursDataDir(), [])
+  const dismiss = Navigation.useDismiss()
   const tempDir = useMemo(() => getYoursTempDir(), [])
 
   const [ready, setReady] = useState(false)
@@ -282,7 +288,7 @@ function YoursApp({ isLandscapeTablet }: { isLandscapeTablet: boolean }) {
         </Text>
         <Button
           title={uiText(locale, "退出", "Exit", "終了")}
-          action={() => Script.exit()}
+          action={() => dismiss()}
           buttonStyle="bordered"
         />
       </VStack>
@@ -453,10 +459,12 @@ function YoursApp({ isLandscapeTablet }: { isLandscapeTablet: boolean }) {
         outputZipPath: safetyZip,
         store,
       })
-      const res = await stageRestoreBackup(backupFs, dataDir, tempDir, picked.path)
-      if (!res.staged) {
-        throw new Error(res.errors.join("; ") || t(locale, "errorInvalidBackup"))
-      }
+      await restoreLive(backupFs, getYoursDataDir(), tempDir, picked.path, store, async dir => {
+        const { trainingDb, exerciseDb } = await openYoursDatabases(dir)
+        const training = new LocalTrainingRepository(trainingDb, () => getOrCreateDeviceId(store))
+        await training.getDailyRecords(0, nowUnixSeconds() + 86400)
+        await new CustomExerciseRepository(exerciseDb).listExercises()
+      })
       return { safetyBackupName: safetyName }
     },
     async onExportVault() {
@@ -639,6 +647,7 @@ function YoursApp({ isLandscapeTablet }: { isLandscapeTablet: boolean }) {
     ),
     profile: (
           <ProfilePage
+          onClose={() => dismiss()}
             summary={summary}
             volumeRange={volumeRange}
             onChangeVolumeRange={(r) => {
@@ -827,7 +836,11 @@ function YoursApp({ isLandscapeTablet }: { isLandscapeTablet: boolean }) {
             onPickFile={dataActions.onPickBackupFile}
             onPickICloud={dataActions.onPickICloudBackup}
             onRestoreFile={dataActions.onRestoreBackupFile}
-            onDismiss={() => setProfileSheet(null)}
+            onDismiss={() => {
+              const next = activeDataDir(getYoursDataDir(), store)
+              if (next !== dataDir) reload(next)
+              else setProfileSheet(null)
+            }}
           />
         ) : profileSheet === "serverSettings" ? (
           <ProfileServerSettingsSheet
@@ -851,7 +864,7 @@ void (async () => {
     await Navigation.present({
       element: (
         <GeometryReader>
-          {({ size }) => <YoursApp isLandscapeTablet={size.width > size.height && size.height >= LAYOUT.tabletShortestSide} />}
+          {({ size }) => <YoursRoot wide={size.width > size.height && size.height >= LAYOUT.tabletShortestSide} />}
         </GeometryReader>
       ),
       modalPresentationStyle: "fullScreen",

@@ -271,6 +271,36 @@ export async function createBackupZip(options: CreateBackupOptions): Promise<Cre
  * Stages a verified backup ZIP for replacement on next script startup BEFORE
  * SQLite connections are opened (since Scripting has no db.close()).
  */
+// Device-local pointer, deliberately excluded from exported preferences.
+const ACTIVE_FOLDER = "local.yours.activeFolder"
+
+export function activeDataDir(root: string, store: KeyValueStore): string {
+  const folder = store.get<string>(ACTIVE_FOLDER)
+  return folder && /^restore-\d+$/.test(folder) ? joinPath(root, folder) : root
+}
+
+export async function restoreLive(
+  fs: BackupFsAdapter, root: string, temp: string, zip: string, store: KeyValueStore,
+  verify: (dir: string) => Promise<void>,
+) {
+  // Never replace files underneath an open SQLite handle.
+  const folder = `restore-${Date.now()}`
+  const dir = joinPath(root, folder)
+  if (await fs.exists(dir)) throw new Error("Restore directory already exists")
+  await fs.mkdir(dir)
+  const staged = await stageRestoreBackup(fs, dir, temp, zip)
+  if (!staged.staged) throw new Error(staged.errors.join("; "))
+  const prefs = new Map<string, unknown>()
+  const result = await applyStagedRestoreIfPending(fs, dir, temp, {
+    ...store, set: (key, value) => { prefs.set(key, value) },
+  })
+  if (!result.applied) throw new Error(result.error || "Restore failed")
+  await verify(dir)
+  store.set(ACTIVE_FOLDER, folder)
+  if (activeDataDir(root, store) !== dir) throw new Error("Unable to activate backup")
+  for (const [key, value] of prefs) store.set(key, value)
+}
+
 export async function stageRestoreBackup(
   fs: BackupFsAdapter,
   dataDir: string,
