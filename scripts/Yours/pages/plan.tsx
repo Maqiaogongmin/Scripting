@@ -378,11 +378,13 @@ export function PlanPage({
     return (
       <PlanEditView
         initial={editingPlan}
+        saveError={errorText}
         exercises={exercises}
         locale={locale}
         palette={palette}
         onCancel={() => setEditingPlan(null)}
         onSave={async (draft) => {
+          setErrorText(null)
           try {
             const payloadDays = Object.values(draft.days).map((d) => ({
               week: d.week,
@@ -685,12 +687,14 @@ function PlanDetailView({
         week={editingDay.week}
         day={editingDay.day}
         initialName={editingDay.existing?.name || `D${editingDay.day}`}
+        saveError={errorText}
         initialActions={editingDay.existing?.actions ?? []}
         exercises={exercises}
         locale={locale}
         palette={palette}
         onCancel={() => setEditingDay(null)}
         onSave={async (dayName, dayActions) => {
+          setErrorText(null)
           try {
             await repo.saveTrainingDay(
               routine.id,
@@ -1048,6 +1052,7 @@ function PlanDetailView({
 }
 
 function PlanEditView({
+  saveError,
   initial,
   exercises,
   locale,
@@ -1055,6 +1060,7 @@ function PlanEditView({
   onCancel,
   onSave,
 }: {
+  saveError: string | null
   initial: DraftPlanState
   exercises: CustomExercise[]
   locale: AppLocale
@@ -1154,6 +1160,7 @@ function PlanEditView({
           </Text>
         </Button>
       </HStack>
+      {saveError ? <Text font={13} foregroundStyle={palette.danger}>{saveError}</Text> : null}
 
       <PageScroll palette={palette}>
         <VStack
@@ -1390,6 +1397,7 @@ function PlanEditView({
 }
 
 function DayEditView({
+  saveError,
   week,
   day,
   initialName,
@@ -1403,6 +1411,7 @@ function DayEditView({
   week: number
   day: number
   initialName: string
+  saveError?: string | null
   initialActions: TrainingAction[]
   exercises: CustomExercise[]
   locale: AppLocale
@@ -1512,6 +1521,7 @@ function DayEditView({
           </Text>
         </Button>
       </HStack>
+      {saveError ? <Text font={13} foregroundStyle={palette.danger}>{saveError}</Text> : null}
 
       <PageScroll palette={palette}>
         <VStack

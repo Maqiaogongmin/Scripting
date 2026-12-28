@@ -912,7 +912,7 @@ export class LocalTrainingRepository {
     replacedActionIndex: number
   ): Promise<void> {
     const session = await this.getSession(sessionId)
-    if (!session) return
+    if (!session || session.endedAt != null) throw new Error("Workout session is no longer active")
     const now = nowUnixSeconds()
     await this.db.transaction([
       {

@@ -542,10 +542,10 @@ export class WorkoutSessionController {
       recordMode?: "standard" | "free"
       note?: string
     }
-  ): Promise<void> {
-    if (!this.session) return
+  ): Promise<boolean> {
+    if (!this.session || !this.isActive || this.finished || this.saving || !newExercise.name.trim()) return false
     const current = this.actions[actionIndex]
-    if (!current) return
+    if (!current) return false
     const nextMode =
       newExercise.recordMode !== undefined
         ? normalizeRecordMode(newExercise.recordMode)
@@ -583,24 +583,46 @@ export class WorkoutSessionController {
           }
         : a
     )
-    await this.repo.updateSessionActionsSnapshot(this.session.id, updatedActions, actionIndex)
-    this.freeStarts.delete(draftKey(actionIndex, 1))
+    const session = this.session
+    this.saving = true
+    this.lastError = null
+    this.emit()
+    try {
+      await this.repo.updateSessionActionsSnapshot(session.id, updatedActions, actionIndex)
+    } catch (err) {
+      this.lastError = err instanceof Error ? err.message : String(err)
+      this.saving = false
+      this.emit()
+      return false
+    }
+    this.saving = false
+    if (this.session !== session) return false
+    const rest = this.restTimer
+    const target = rest.active && rest.targetFlat != null ? this.flatSets[rest.targetFlat] : null
     this.actions = updatedActions
     this.session = {
       ...this.session,
       actionsSnapshot: updatedActions,
       actionsCustomized: true,
     }
-    for (const key of [...this.drafts.keys()]) {
-      if (key.startsWith(`${actionIndex}:`)) {
-        this.drafts.delete(key)
+    for (const map of [this.drafts, this.freeStarts]) {
+      for (const key of map.keys()) {
+        if (key.startsWith(`${actionIndex}:`)) map.delete(key)
       }
     }
     this.flatSets = buildFlatSets(this.actions)
     if (this.exerciseIndex === actionIndex && this.setIndex > nextSets) {
       this.setIndex = nextSets
     }
+    this.expectedFlatState = nextPendingAfter(this.flatSets, this.logs, this.flatIndex - 1)
+    if (target) {
+      const set = target.exerciseIndex === actionIndex ? Math.min(target.setIndex, nextSets) : target.setIndex
+      const flat = findFlatIndex(this.flatSets, target.exerciseIndex, set)
+      const targetFlat = nextPendingAfter(this.flatSets, this.logs, flat - 1)
+      this.restTimer = targetFlat == null ? createIdleRestTimer() : { ...rest, targetFlat }
+    }
     this.emit()
+    return true
   }
 
   async finishWorkout(options: { note?: string; mood?: WorkoutMood | null } = {}): Promise<void> {

@@ -352,6 +352,41 @@ test("Section 4.1 canonical scenario: Bench x2, Free x1, Bench x1 with drafts, w
   assert.equal(hapticFires, 0)
 })
 
+test("replacement rolls back, rejects double taps and remaps rest without leaking free clocks", async () => {
+  const db = createDb()
+  await migrateLocalTrainingDatabase(db)
+  const repo = new LocalTrainingRepository(db, () => "dev-test")
+  const routine = await repo.saveRoutine({ name: "替换", days: [{ week: 1, day: 1, name: "测试", actions: [
+    { exerciseName: "平板支撑", targetSets: 3, recordMode: "free" },
+    { exerciseName: "卧推", targetSets: 2, recordMode: "standard" },
+  ] }] })
+  const [day] = await repo.listDaysForRoutine(routine.id)
+  const session = await repo.startSessionFromDay(routine.id, day.id)
+  const ctrl = new WorkoutSessionController({ repo, nowMs: () => 1000 })
+  ctrl.load(session, [], [])
+  ctrl.jumpToFlat(1)
+  await ctrl.updateDraft(0, 2, { note: "保留" })
+  ctrl.startFreeClock(0, 2)
+  ctrl.restTimer = startRestTimer(1000, 60, 4, null)
+  const replacement = { name: "卷腹", targetSets: 1 }
+  await db.execute(`CREATE TRIGGER block_replace BEFORE DELETE ON local_workout_set_drafts BEGIN SELECT RAISE(ABORT, 'blocked'); END`)
+  assert.equal(await ctrl.replaceAction(0, replacement), false)
+  assert.match(ctrl.lastError, /blocked/)
+  assert.equal((await repo.getSession(session.id)).actionsSnapshot[0].exerciseName, "平板支撑")
+  assert.equal(ctrl.freeSeconds(0, 2), 0)
+  assert.equal(ctrl.restTimer.targetFlat, 4)
+  assert.equal(ctrl.drafts.size, 1)
+  await db.execute('DROP TRIGGER block_replace')
+  const first = ctrl.replaceAction(0, replacement)
+  assert.equal(await ctrl.replaceAction(0, { name: "重复" }), false)
+  assert.equal(await first, true)
+  assert.equal(ctrl.lastError, null)
+  assert.equal(ctrl.freeSeconds(0, 2), null)
+  assert.equal(ctrl.expectedFlat, 2)
+  assert.equal(ctrl.restTimer.deadlineMs, 61000)
+  assert.deepEqual(ctrl.flatSets[ctrl.restTimer.targetFlat], { exerciseIndex: 1, setIndex: 2 })
+})
+
 test("mid-workout replacement isolates targeted action block and clears stale drafts", async () => {
   const adapter = createDb()
   await migrateLocalTrainingDatabase(adapter)

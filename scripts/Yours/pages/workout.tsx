@@ -1203,7 +1203,7 @@ export function WorkoutModePage({
               <SheetShell
                 title={t(locale, "workoutReplaceExercise")}
                 palette={palette}
-                onClose={() => setPendingReplacement(null)}
+                onClose={() => { if (!controller.saving) setPendingReplacement(null) }}
               >
                 <Text font={17} fontWeight="heavy" foregroundStyle={palette.fg}>
                   {exerciseLabel(
@@ -1326,14 +1326,18 @@ export function WorkoutModePage({
                   clipShape={{ type: "rect", cornerRadius: 12, style: "continuous" }}
                 />
 
+                {controller.lastError ? (
+                  <Text font={13} foregroundStyle={palette.danger}>
+                    {t(locale, "planLocalSaveFailed", { error: controller.lastError })}
+                  </Text>
+                ) : null}
                 <YoursWorkoutPrimaryButton
                   label={t(locale, "commonDone")}
                   tone="accent"
-                  enabled={true}
+                  enabled={!controller.saving}
                   palette={palette}
                   onPressed={async () => {
                     const pr = pendingReplacement
-                    setPendingReplacement(null)
                     const sets = Math.max(
                       1,
                       Math.min(
@@ -1354,7 +1358,7 @@ export function WorkoutModePage({
                     const rest = pr.restText.trim()
                       ? Math.max(0, Math.min(3600, parseInt(pr.restText.trim(), 10) || 0))
                       : null
-                    await controller.replaceAction(pr.actionIndex, {
+                    const saved = await controller.replaceAction(pr.actionIndex, {
                       name: pr.exercise.chineseName || pr.exercise.englishName,
                       id: pr.exercise.id,
                       syncId: pr.exercise.syncId,
@@ -1366,6 +1370,7 @@ export function WorkoutModePage({
                       restSeconds: rest,
                       note: pr.noteText,
                     })
+                    if (saved) setPendingReplacement(null)
                     setTick((n) => n + 1)
                   }}
                 />
