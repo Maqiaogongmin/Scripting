@@ -83,6 +83,87 @@ test('last five seconds cannot be cut and an extended rest only buzzes once', ()
   assert.equal(evaluateRestTimer(extended, 46000).snapshot.shouldFireOvertimeHaptic, false)
 })
 
+test("free clock survives card switches, stops into a draft and submits running time", async () => {
+  const adapter = createDb()
+  await migrateLocalTrainingDatabase(adapter)
+  const repo = new LocalTrainingRepository(adapter, () => "dev-test")
+  const routine = await repo.saveRoutine({ name: "自由", totalWeeks: 1, daysPerWeek: 1,
+    days: [{ week: 1, day: 1, name: "训练", actions: [
+      { exerciseName: "跑步", recordMode: "free", targetDurationSeconds: 60, targetSets: 1 },
+      { exerciseName: "卧推", recordMode: "standard", targetSets: 1 },
+    ] }],
+  })
+  const [day] = await repo.listDaysForRoutine(routine.id)
+  const session = await repo.startSessionFromDay(routine.id, day.id)
+  let now = 0
+  const ctrl = new WorkoutSessionController({ repo, nowMs: () => now })
+  ctrl.load(session, [], [])
+  assert.equal(ctrl.freeSeconds(0, 1), null)
+  ctrl.startFreeClock(0, 1)
+  now = 3300
+  ctrl.startFreeClock(0, 1)
+  ctrl.jumpToFlat(1)
+  ctrl.startFreeClock(1, 1)
+  assert.equal(ctrl.freeSeconds(1, 1), null)
+  now = 42700
+  ctrl.jumpToFlat(0)
+  await ctrl.stopFreeClock(0, 1)
+  assert.equal((await repo.getDraftsForSession(session.id))[0].durationText, "42")
+  ctrl.startFreeClock(0, 1)
+  await ctrl.updateDraft(0, 1, { durationText: "76" })
+  assert.equal(ctrl.freeSeconds(0, 1), null)
+  ctrl.startFreeClock(0, 1)
+  now += 87000
+  assert.ok((await ctrl.submitSet(0, 1)).ok)
+  assert.equal(ctrl.logs[0].actualDurationSeconds, 87)
+  assert.equal(ctrl.freeSeconds(0, 1), null)
+})
+
+test("month records use local leap-day boundaries; weather skips future and empty finished sessions", async () => {
+  const db = createDb()
+  await migrateLocalTrainingDatabase(db)
+  const repo = new LocalTrainingRepository(db, () => "dev-test")
+  const routine = await repo.saveRoutine({ name: "月", totalWeeks: 1, daysPerWeek: 1,
+    days: [{ week: 1, day: 1, name: "训练", actions: [{ exerciseName: "跑步", recordMode: "free", targetSets: 1 }] }],
+  })
+  const [day] = await repo.listDaysForRoutine(routine.id)
+  const start = new Date(2024, 1, 1).getTime() / 1000
+  const end = new Date(2024, 2, 1).getTime() / 1000
+  for (const [at, mood, ended] of [[start-1, 'great', null], [start, '', null], [end-1, '', null], [end, 'meh', end], [end+86400, 'good', null]]) {
+    const s = await repo.startSessionFromDay(routine.id, day.id)
+    await db.execute('UPDATE local_workout_sessions SET started_at=?, mood=?, ended_at=? WHERE id=?', [at, mood, ended, s.id])
+  }
+  assert.deepEqual([...(await repo.getMonthRecords(2024, 2)).keys()], ['2024-02-01', '2024-02-29'])
+  assert.equal(await repo.latestMood(new Date(2024, 2, 1)), 'great')
+})
+
+test("undo keeps free duration, note and blank weight across restart behind newer empty sessions", async () => {
+  const adapter = createDb()
+  await migrateLocalTrainingDatabase(adapter)
+  const repo = new LocalTrainingRepository(adapter, () => "dev-test")
+  const routine = await repo.saveRoutine({ name: "自由", totalWeeks: 1, daysPerWeek: 1,
+    days: [{ week: 1, day: 1, name: "训练", actions: [
+      { exerciseName: "跑步", recordMode: "free", targetDurationSeconds: 60, targetSets: 1 },
+      { exerciseName: "卧推", recordMode: "standard", targetSets: 1 },
+    ] }],
+  })
+  const [day] = await repo.listDaysForRoutine(routine.id)
+  const session = await repo.startSessionFromDay(routine.id, day.id)
+  const ctrl = new WorkoutSessionController({ repo })
+  ctrl.load(session, [], [])
+  const inputs = { durationText: "95", weightText: "", noteText: "慢跑", noteEdited: true }
+  assert.ok((await ctrl.submitSet(0, 1, inputs)).ok)
+  await ctrl.undoSet(0, 1)
+  assert.equal(ctrl.logs.length, 0)
+  assert.equal(ctrl.expectedFlat, 0)
+  for (let i = 0; i < 11; i++) await repo.startSessionFromDay(routine.id, day.id)
+  const resumed = await repo.findResumableSession()
+  assert.equal(resumed.session.id, session.id)
+  const restored = new WorkoutSessionController({ repo })
+  restored.load(resumed.session, resumed.logs, resumed.drafts)
+  for (const [key, value] of Object.entries(inputs)) assert.equal(restored.resolveInputs(0, 1)[key], value)
+})
+
 test("Section 4.1 canonical scenario: Bench x2, Free x1, Bench x1 with drafts, wrap-around, edit, undo, resume", async () => {
   const adapter = createDb()
   await migrateLocalTrainingDatabase(adapter)
@@ -176,8 +257,19 @@ test("Section 4.1 canonical scenario: Bench x2, Free x1, Bench x1 with drafts, w
   assert.equal(ctrl.finished, true)
 
   // 6. Undo from completion card, simulate app restart & resume, then finish
+  await adapter.execute(`CREATE TRIGGER reject_undo BEFORE DELETE ON local_workout_logs
+    BEGIN SELECT RAISE(ABORT, 'undo failed'); END`)
   await ctrl.undoLastFromCompletion()
+  assert.match(ctrl.lastError, /undo failed/)
+  assert.equal(ctrl.finished, true)
+  assert.equal(ctrl.saving, false)
+  assert.equal((await repo.getLogsForSession(session.id)).length, 4)
+  assert.equal((await repo.getDraftsForSession(session.id)).length, 0)
+  await adapter.execute('DROP TRIGGER reject_undo')
+  await Promise.all([ctrl.undoLastFromCompletion(), ctrl.undoLastFromCompletion()])
   assert.equal(ctrl.finished, false)
+  assert.equal(ctrl.lastError, null)
+  assert.equal(ctrl.resolveInputs(0, 2).weightText, "62.5")
 
   const resumable = await repo.findResumableSession()
   assert.ok(resumable)
@@ -186,7 +278,8 @@ test("Section 4.1 canonical scenario: Bench x2, Free x1, Bench x1 with drafts, w
   assert.equal(ctrl2.finished, false)
   assert.equal(ctrl2.logs.length, 3)
 
-  const rFinishSet = await ctrl2.submitSet(ctrl2.exerciseIndex, ctrl2.setIndex, { weightText: "62.5", repsText: "8" })
+  assert.equal(ctrl2.resolveInputs(0, 2).weightText, "62.5")
+  const rFinishSet = await ctrl2.submitSet(ctrl2.exerciseIndex, ctrl2.setIndex)
   assert.equal(rFinishSet.finishedNow, true)
 
   // Verify 4 distinct logs in SQLite and both bench blocks isolated

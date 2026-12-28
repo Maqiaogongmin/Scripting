@@ -29,7 +29,7 @@ import { exerciseLabel } from "../assets/exercise-seed"
 import type { CustomExercise, RecordMode, WorkoutMood } from "../data/models"
 import { normalizeRecordMode, normalizeTargetSetsForRecordMode } from "../data/models"
 import { formatDuration } from "../data/stats"
-import { t, type AppLocale } from "../l10n/index"
+import { t, uiText, type AppLocale } from "../l10n/index"
 import { YoursGlassTabs } from "../ui/glass"
 import { MoodBurstOverlay, useMoodBurstController, YoursMoodPicker } from "../ui/mood-picker"
 import { LAYOUT, type YoursPalette } from "../ui/theme"
@@ -135,6 +135,20 @@ function SheetShell({
         {children as never}
       </VStack>
     </ZStack>
+  )
+}
+
+function FreeClock({ controller, action, set, locale }: {
+  controller: WorkoutSessionController; action: number; set: number; locale: AppLocale
+}) {
+  const seconds = controller.freeSeconds(action, set)
+  useClock(seconds != null)
+  return seconds == null ? (
+    <Button title={uiText(locale, "开始计时", "Start timer", "計測開始")} buttonStyle="borderless"
+      action={() => controller.startFreeClock(action, set)} />
+  ) : (
+    <Button title={`${formatDuration(seconds)} · ${uiText(locale, "停止并填入", "Stop and fill", "停止して入力")}`}
+      buttonStyle="borderless" action={() => { void controller.stopFreeClock(action, set) }} />
   )
 }
 
@@ -438,6 +452,9 @@ export function WorkoutModePage({
             }}
           />
 
+          {editable && card.isFreeRecord && !card.isDone ? (
+            <FreeClock controller={controller} action={card.exerciseIndex} set={card.setIndex} locale={locale} />
+          ) : null}
           {card.isFreeRecord ? (
             <YoursWorkoutStepperField
               label={t(locale, "workoutElapsed")}
@@ -725,9 +742,9 @@ export function WorkoutModePage({
                         />
                       </VStack>
 
-                      {finishError ? (
+                      {finishError || controller.lastError ? (
                         <Text font={13} foregroundStyle={palette.danger} padding={{ top: 8 }}>
-                          {finishError}
+                          {finishError || controller.lastError}
                         </Text>
                       ) : null}
 
@@ -735,6 +752,7 @@ export function WorkoutModePage({
                         {hasCompletedSets ? (
                           <Button
                             action={async () => {
+                              setFinishError(null)
                               await controller.undoLastFromCompletion()
                               setTick((n) => n + 1)
                             }}

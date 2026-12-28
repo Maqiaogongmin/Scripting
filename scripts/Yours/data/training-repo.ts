@@ -23,6 +23,7 @@ import {
   normalizeRecordMode,
   normalizeTargetSetsForRecordMode,
   nowUnixSeconds,
+  WORKOUT_MOODS,
   parseWorkoutMood,
 } from "./models"
 import {
@@ -596,27 +597,29 @@ export class LocalTrainingRepository {
    * impersonating an active workout.
    */
   async findResumableSession(): Promise<SessionWithLogs | null> {
-    const rows = await this.db.fetchAll<Row>(
-      `SELECT * FROM local_workout_sessions
-       WHERE ended_at IS NULL
-       ORDER BY started_at DESC, id DESC
-       LIMIT 10`
+    const row = await this.db.fetchOne<Row>(
+      `SELECT s.* FROM local_workout_sessions s
+       WHERE s.ended_at IS NULL AND (
+         EXISTS (SELECT 1 FROM local_workout_logs WHERE session_id = s.id) OR
+         EXISTS (SELECT 1 FROM local_workout_set_drafts WHERE session_id = s.id)
+       )
+       ORDER BY s.started_at DESC, s.id DESC LIMIT 1`
     )
-    for (const row of rows) {
-      const session = mapSession(row)
-      const logs = await this.getLogsForSession(session.id)
-      const drafts = await this.getDraftsForSession(session.id)
-      if (logs.length > 0 || drafts.length > 0) {
-        return { session, logs, drafts }
-      }
-    }
-    return null
+    if (!row) return null
+    const session = mapSession(row)
+    const logs = await this.getLogsForSession(session.id)
+    const drafts = await this.getDraftsForSession(session.id)
+    return { session, logs, drafts }
   }
 
   async upsertSetDraft(draft: Omit<WorkoutSetDraft, "id" | "updatedAt">): Promise<void> {
-    const now = nowUnixSeconds()
-    await this.db.execute(
-      `INSERT INTO local_workout_set_drafts
+    const step = this.draftStep(draft)
+    await this.db.execute(step.sql, step.args)
+  }
+
+  private draftStep(draft: Omit<WorkoutSetDraft, "id" | "updatedAt">) {
+    return {
+      sql: `INSERT INTO local_workout_set_drafts
         (session_id, action_index, set_index, weight_text, reps_text, duration_text, rest_text, note_text, note_edited, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (session_id, action_index, set_index)
@@ -628,7 +631,7 @@ export class LocalTrainingRepository {
          note_text = excluded.note_text,
          note_edited = excluded.note_edited,
          updated_at = excluded.updated_at`,
-      [
+      args: [
         draft.sessionId,
         draft.actionIndex,
         draft.setIndex,
@@ -638,9 +641,9 @@ export class LocalTrainingRepository {
         draft.restText,
         draft.noteText,
         boolToInt(draft.noteEdited),
-        now,
-      ]
-    )
+        nowUnixSeconds(),
+      ],
+    }
   }
 
   async deleteSetDraft(sessionId: number, actionIndex: number, setIndex: number): Promise<void> {
@@ -795,17 +798,19 @@ export class LocalTrainingRepository {
     return mapLog(saved)
   }
 
-  async deleteSetLog(sessionId: number, actionIndex: number, setIndex: number): Promise<void> {
+  async undoSetLog(draft: WorkoutSetDraft): Promise<void> {
+    const { sessionId, actionIndex, setIndex } = draft
     const existing = await this.db.fetchOne<Row>(
       `SELECT * FROM local_workout_logs
        WHERE session_id = ? AND action_index = ? AND set_index = ?
        LIMIT 1`,
       [sessionId, actionIndex, setIndex]
     )
-    if (!existing) return
+    if (!existing) throw new Error("Workout log not found")
     const now = nowUnixSeconds()
     const syncId = String(existing.sync_id || "")
     const steps: TransactionStep[] = [
+      this.draftStep(draft),
       {
         sql: "DELETE FROM local_workout_logs WHERE id = ?",
         args: [Number(existing.id)],
@@ -1046,6 +1051,24 @@ export class LocalTrainingRepository {
       [fromUnix, toUnix]
     )
     return computeTrainingStats(sessions, logRows.map(mapLog))
+  }
+
+  async getMonthRecords(year: number, month: number) {
+    const start = new Date(year, month - 1, 1).getTime() / 1000
+    const end = new Date(year, month, 1).getTime() / 1000 - 1
+    return this.getDailyRecords(start, end)
+  }
+
+  async latestMood(today: Date): Promise<WorkoutMood | null> {
+    const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+    const row = await this.db.fetchOne<Row>(
+      `SELECT mood FROM local_workout_sessions s WHERE started_at < ?
+       AND mood IN (${WORKOUT_MOODS.map(() => "?").join(",")})
+       AND (ended_at IS NULL OR EXISTS (SELECT 1 FROM local_workout_logs WHERE session_id=s.id))
+       ORDER BY started_at DESC, id DESC LIMIT 1`,
+      [tomorrow.getTime() / 1000, ...WORKOUT_MOODS]
+    )
+    return parseWorkoutMood(row?.mood as string | null)
   }
 
   async getDailyRecords(

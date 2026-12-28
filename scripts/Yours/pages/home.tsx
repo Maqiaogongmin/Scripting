@@ -48,7 +48,7 @@ function daysInMonth(year: number, month: number): number {
 }
 
 export function HomePage({
-  dailyRecords,
+  dataRevision,
   selectedDateKey,
   onSelectDate,
   openPosterRequested,
@@ -64,7 +64,7 @@ export function HomePage({
   onOpenActiveWorkout,
   onDataChanged,
 }: {
-  dailyRecords: Map<string, DailyTrainingRecord>
+  dataRevision: number
   selectedDateKey: string
   onSelectDate: (dateKey: string) => void
   openPosterRequested: boolean
@@ -93,6 +93,29 @@ export function HomePage({
       onOpenPosterRequestHandled()
     }
   }, [openPosterRequested])
+
+  const [dailyRecords, setDailyRecords] = useState(() => new Map<string, DailyTrainingRecord>())
+  const [otherMonth, setOtherMonth] = useState(() => new Map<string, DailyTrainingRecord>())
+  const [fallbackMood, setFallbackMood] = useState<WorkoutMood | null>(null)
+  const [loadError, setLoadError] = useState("")
+  const [retry, setRetry] = useState(0)
+  const sameMonth = calYear === selY && calMonth === selM
+  useEffect(() => {
+    let active = true
+    setLoadError("")
+    void repo.getMonthRecords(selY, selM).then(rows => {
+      if (active) setDailyRecords(rows)
+    }).catch(err => { if (active) setLoadError(String(err)) })
+    return () => { active = false }
+  }, [repo, selY, selM, dataRevision, retry])
+  useEffect(() => {
+    if (sameMonth || !showCalendar) return
+    let active = true
+    void repo.getMonthRecords(calYear, calMonth).then(rows => {
+      if (active) setOtherMonth(rows)
+    }).catch(err => { if (active) setLoadError(String(err)) })
+    return () => { active = false }
+  }, [repo, calYear, calMonth, sameMonth, showCalendar, dataRevision, retry])
 
   const weekdays = t(locale, "homeWeekdays").split(/[,、]/)
   const day = Number(selectedDateKey.slice(-2))
@@ -126,6 +149,17 @@ export function HomePage({
     setCalMonth(m)
   }
 
+  const needsMood = !record?.mood && !showCalendar
+  useEffect(() => {
+    if (!needsMood) return
+    let active = true
+    void repo.latestMood(new Date()).then(value => {
+      if (active) setFallbackMood(value)
+    }).catch(err => { if (active) setLoadError(String(err)) })
+    return () => { active = false }
+  }, [repo, needsMood, todayKey, dataRevision, retry])
+  if (loadError) return <Button title={`${loadError} ↻`} action={() => setRetry(n => n + 1)} />
+
   if (showDetail || showPoster) {
     return (
       <RecordPage
@@ -147,17 +181,7 @@ export function HomePage({
       />
     )
   }
-  let fallbackMood: WorkoutMood | null = null
-  if (!record?.mood && !showCalendar) {
-    let latestKey = ""
-    for (const r of dailyRecords.values()) {
-      if (r.mood && r.dateKey <= todayKey && r.dateKey >= latestKey) {
-        latestKey = r.dateKey
-        fallbackMood = r.mood
-      }
-    }
-  }
-  const mood = record?.mood ?? fallbackMood
+  const mood = record?.mood ?? (needsMood ? fallbackMood : null)
   const isFutureDay = selectedDateKey > todayKey
   const isInProgressToday = Boolean(activeSessionSummary && selectedDateKey === todayKey)
   const hasRecord = Boolean(record)
@@ -485,7 +509,7 @@ export function HomePage({
                   const isSelected = key === selectedDateKey
                   const isToday = key === todayKey
                   const isFuture = key > todayKey
-                  const rec = dailyRecords.get(key)
+                  const rec = (sameMonth ? dailyRecords : otherMonth).get(key)
                   const hasWorkout = Boolean(
                     rec && (rec.sessionCount > 0 || rec.setCount > 0 || rec.freeRecordCount > 0)
                   )

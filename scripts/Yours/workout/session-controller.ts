@@ -95,8 +95,8 @@ export class WorkoutSessionController {
   saving = false
   lastError: string | null = null
 
+  private readonly freeStarts = new Map<string, number>()
   private expectedFlatState: number | null = null
-  private lastCompletedFlat: number | null = null
   restTimer: RestTimerState = createIdleRestTimer()
 
   constructor(options: WorkoutSessionControllerOptions) {
@@ -111,6 +111,7 @@ export class WorkoutSessionController {
   }
 
   load(session: WorkoutSession, logs: WorkoutLog[], drafts: WorkoutSetDraft[]): void {
+    this.freeStarts.clear()
     this.session = session
     this.actions = session.actionsSnapshot.map((a) => ({ ...a }))
     this.logs = [...logs]
@@ -121,7 +122,6 @@ export class WorkoutSessionController {
     this.flatSets = buildFlatSets(this.actions)
     this.restTimer = createIdleRestTimer()
     this.lastError = null
-    this.lastCompletedFlat = null
 
     const next = nextPendingAfter(this.flatSets, this.logs, -1)
     if (this.flatSets.length === 0) {
@@ -155,7 +155,6 @@ export class WorkoutSessionController {
     this.setIndex = 1
     this.finished = false
     this.expectedFlatState = null
-    this.lastCompletedFlat = null
     this.restTimer = createIdleRestTimer()
     this.lastError = null
     this.emit()
@@ -281,6 +280,30 @@ export class WorkoutSessionController {
     return true
   }
 
+  freeSeconds(actionIndex: number, setIndex: number): number | null {
+    const start = this.freeStarts.get(draftKey(actionIndex, setIndex))
+    return start == null ? null : Math.max(0, Math.floor((this.nowMs() - start) / 1000))
+  }
+
+  startFreeClock(actionIndex: number, setIndex: number): void {
+    if (!this.isActive || this.saving || this.exerciseIndex !== actionIndex || this.setIndex !== setIndex ||
+        this.actions[actionIndex]?.recordMode !== "free" || this.getSavedLog(actionIndex, setIndex) ||
+        this.freeSeconds(actionIndex, setIndex) != null) return
+    this.freeStarts.set(draftKey(actionIndex, setIndex), this.nowMs())
+    this.emit()
+  }
+
+  async stopFreeClock(actionIndex: number, setIndex: number): Promise<void> {
+    const seconds = this.freeSeconds(actionIndex, setIndex)
+    if (seconds == null || this.saving) return
+    try {
+      await this.updateDraft(actionIndex, setIndex, { durationText: String(seconds) })
+    } catch (err) {
+      this.lastError = String(err)
+      this.emit()
+    }
+  }
+
   /**
    * Writes raw input text to the set draft cache and persists it to SQLite.
    * Both direct typing and stepper +/- buttons go through this single writer.
@@ -304,19 +327,10 @@ export class WorkoutSessionController {
       noteEdited: patch.noteEdited !== undefined ? patch.noteEdited : current.noteEdited,
       updatedAt: Math.floor(this.nowMs() / 1000),
     }
+    if (patch.durationText !== undefined) this.freeStarts.delete(draftKey(actionIndex, setIndex))
     this.drafts.set(draftKey(actionIndex, setIndex), next)
     this.emit()
-    await this.repo.upsertSetDraft({
-      sessionId: next.sessionId,
-      actionIndex: next.actionIndex,
-      setIndex: next.setIndex,
-      weightText: next.weightText,
-      repsText: next.repsText,
-      durationText: next.durationText,
-      restText: next.restText,
-      noteText: next.noteText,
-      noteEdited: next.noteEdited,
-    })
+    await this.repo.upsertSetDraft(next)
   }
 
   /**
@@ -343,6 +357,8 @@ export class WorkoutSessionController {
     const inputs: SetInputValues = { ...base, ...overrideInputs }
     const mode = normalizeRecordMode(action.recordMode)
 
+    const timed = this.freeSeconds(actionIndex, setIndex)
+    if (timed != null && overrideInputs?.durationText === undefined) inputs.durationText = String(timed)
     const actualWeight = parseOptionalNumber(inputs.weightText)
     const actualReps = mode === "free" ? null : parseOptionalInt(inputs.repsText)
     const actualDurationSeconds = mode === "free" ? parseOptionalInt(inputs.durationText) : null
@@ -388,6 +404,7 @@ export class WorkoutSessionController {
       )
       if (idx >= 0) this.logs[idx] = saved
       else this.logs.push(saved)
+      this.freeStarts.delete(draftKey(actionIndex, setIndex))
       this.drafts.delete(draftKey(actionIndex, setIndex))
 
       if (isUpdate) {
@@ -395,7 +412,6 @@ export class WorkoutSessionController {
         return { ok: true, isUpdate: true, targetFlat: null, finishedNow: this.finished }
       }
 
-      this.lastCompletedFlat = currentFlat
       const nextFlat = nextPendingAfter(this.flatSets, this.logs, currentFlat)
       if (nextFlat == null) {
         this.finished = true
@@ -435,29 +451,37 @@ export class WorkoutSessionController {
   }
 
   async undoSet(actionIndex: number, setIndex: number): Promise<void> {
-    if (!this.session) return
-    await this.repo.deleteSetLog(this.session.id, actionIndex, setIndex)
-    this.logs = this.logs.filter(
-      (l) => !(l.actionIndex === actionIndex && l.setIndex === setIndex)
-    )
-    const undoneFlat = findFlatIndex(this.flatSets, actionIndex, setIndex)
-    this.finished = false
-    this.expectedFlatState = undoneFlat
-    this.exerciseIndex = actionIndex
-    this.setIndex = setIndex
-    this.restTimer = createIdleRestTimer()
+    if (!this.isActive || !this.session || this.saving) return
+    const log = this.getSavedLog(actionIndex, setIndex)
+    if (!log) return
+    const draft: WorkoutSetDraft = {
+      sessionId: this.session.id, actionIndex, setIndex,
+      ...this.resolveInputs(actionIndex, setIndex),
+      updatedAt: Math.floor(this.nowMs() / 1000),
+    }
+    this.saving = true
+    this.lastError = null
     this.emit()
+    try {
+      await this.repo.undoSetLog(draft)
+      this.drafts.set(draftKey(actionIndex, setIndex), draft)
+      this.logs = this.logs.filter(l => l.id !== log.id)
+      this.finished = false
+      this.expectedFlatState = findFlatIndex(this.flatSets, actionIndex, setIndex)
+      this.exerciseIndex = actionIndex
+      this.setIndex = setIndex
+      this.restTimer = createIdleRestTimer()
+    } catch (err) {
+      this.lastError = err instanceof Error ? err.message : String(err)
+    } finally {
+      this.saving = false
+      this.emit()
+    }
   }
 
-  /** Undoes the last completed set from the completion card and returns to the deck. */
   async undoLastFromCompletion(): Promise<void> {
-    if (this.logs.length === 0) return
-    const targetRef =
-      this.lastCompletedFlat != null ? this.flatSets[this.lastCompletedFlat] : null
-    const log = targetRef
-      ? this.getSavedLog(targetRef.exerciseIndex, targetRef.setIndex) ??
-        this.logs[this.logs.length - 1]
-      : this.logs[this.logs.length - 1]
+    if (!this.finished || !this.logs.length) return
+    const log = this.logs[this.logs.length - 1]
     await this.undoSet(log.actionIndex, log.setIndex)
   }
 
@@ -560,6 +584,7 @@ export class WorkoutSessionController {
         : a
     )
     await this.repo.updateSessionActionsSnapshot(this.session.id, updatedActions, actionIndex)
+    this.freeStarts.delete(draftKey(actionIndex, 1))
     this.actions = updatedActions
     this.session = {
       ...this.session,

@@ -28,11 +28,10 @@ import {
   formatLocalDateKey,
   nowUnixSeconds,
   type CustomExercise,
-  type DailyTrainingRecord,
   type ProfileSummary,
   type VolumeRange,
 } from "./data/models"
-import { computeProfileSummary, formatDuration } from "./data/stats"
+import { formatDuration } from "./data/stats"
 import { LocalTrainingRepository } from "./data/training-repo"
 import { resolveLocale, t, uiText, type LocaleSetting } from "./l10n/index"
 import {
@@ -196,9 +195,7 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
   const [openPosterOnHome, setOpenPosterOnHome] = useState(false)
   const [routines, setRoutines] = useState<Awaited<ReturnType<LocalTrainingRepository["listRoutines"]>>>([])
   const [exercises, setExercises] = useState<CustomExercise[]>([])
-  const [dailyRecords, setDailyRecords] = useState<Map<string, DailyTrainingRecord>>(
-    () => new Map()
-  )
+  const [dataRevision, setDataRevision] = useState(0)
   const [summary, setSummary] = useState<ProfileSummary>(() => emptySummary())
   const [pendingSyncCount, setPendingSyncCount] = useState(0)
   const [exerciseSheet, setExerciseSheet] = useState<ExerciseSheetRequest | null>(null)
@@ -225,17 +222,14 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
     trainingRepo: LocalTrainingRepository,
     exerciseRepo: CustomExerciseRepository,
   ) {
-    const now = nowUnixSeconds()
-    const [rList, eList, dMap, pending] = await Promise.all([
+    const [rList, eList, pending] = await Promise.all([
       trainingRepo.listRoutines({ includeArchived: true }),
       exerciseRepo.listExercises(),
-      trainingRepo.getDailyRecords(0, now + 86400),
       trainingRepo.countPendingSyncEvents(),
     ])
     setRoutines(rList)
     setExercises(eList)
-    setDailyRecords(dMap)
-    setSummary(computeProfileSummary(dMap, now))
+    setDataRevision(n => n + 1)
     setPendingSyncCount(pending)
     return pending
   }
@@ -324,6 +318,21 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
       mounted = false
     }
   }, [])
+
+  const [summaryError, setSummaryError] = useState("")
+  const [summaryRevision, setSummaryRevision] = useState(-1)
+  useEffect(() => {
+    if (!repos || tab.value !== "profile" || summaryRevision === dataRevision) return
+    let active = true
+    setSummaryError("")
+    void repos.trainingRepo.getProfileSummary(nowUnixSeconds()).then(result => {
+      if (active) {
+        setSummary(result)
+        setSummaryRevision(dataRevision)
+      }
+    }).catch(err => { if (active) setSummaryError(String(err)) })
+    return () => { active = false }
+  }, [repos, tab.value, dataRevision, summaryRevision])
 
   if (initError) {
     return (
@@ -646,7 +655,7 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
   const pages = {
     home: (
           <HomePage
-            dailyRecords={dailyRecords}
+            dataRevision={dataRevision}
             selectedDateKey={selectedDateKey}
             onSelectDate={setSelectedDateKey}
             openPosterRequested={openPosterOnHome}
@@ -694,7 +703,9 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
             onChanged={async () => { await refreshAll(trainingRepo, exerciseRepo) }}
           />
     ),
-    profile: (
+    profile: summaryError ? (
+      <Button title={`${summaryError} ↻`} action={() => setDataRevision(n => n + 1)} />
+    ) : (
           <ProfilePage
             summary={summary}
             volumeRange={volumeRange}
