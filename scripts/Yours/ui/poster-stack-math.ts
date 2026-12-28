@@ -1,4 +1,4 @@
-// Exact 1:1 port of Flutter yours_share_models.dart & yours_workout_share_poster_stack.dart:
+// Flutter poster geometry with bounded single-step drag:
 // - StackSlot.at(k) piecewise linear Travel-Log fan geometry
 // - computePosterBaseScale(areaW, areaH) & kPosterZoomScale = 1.06
 // - Continuous horizontal drag position & end-snap velocity logic
@@ -24,6 +24,13 @@ export function photoPlacement(image: { width: number; height: number }, crop: P
   const dx = (width - POSTER_WIDTH) / 2
   const dy = (height - POSTER_HEIGHT) / 2
   return { width, height, zoom, x: Math.max(-dx, Math.min(dx, crop.x)), y: Math.max(-dy, Math.min(dy, crop.y)) }
+}
+
+// Scale the offset with the photo to retain the source point under the center.
+export function zoomPhoto(crop: PhotoCrop, delta: number): PhotoCrop {
+  const zoom = Math.min(3, Math.max(1, crop.zoom + delta))
+  const ratio = zoom / crop.zoom
+  return { zoom, x: crop.x * ratio, y: crop.y * ratio }
 }
 
 export interface PosterStackSlot {
@@ -66,7 +73,7 @@ export function computePosterBaseScale(areaWidth: number, areaHeight: number): n
 }
 
 /**
- * Exact continuous drag position from yours_workout_share_poster_stack.dart:210-219.
+ * Follow Flutter drag damping, with bounded overscroll for single-step release.
  */
 export function computePosterDragPos(
   startPos: number,
@@ -77,7 +84,10 @@ export function computePosterDragPos(
   if (count <= 1) return 0
   const atEnd = (frontIndex === 0 && dragDx > 0) || (frontIndex === count - 1 && dragDx < 0)
   const damp = atEnd ? 0.18 : 0.55
-  return startPos - (dragDx * damp) / 56.0
+  const raw = startPos - (dragDx * damp) / 56
+  const min = Math.max(0, frontIndex - 1) - 0.45
+  const max = Math.min(count - 1, frontIndex + 1) + 0.45
+  return Math.max(min, Math.min(max, raw))
 }
 
 /**
@@ -104,6 +114,13 @@ export function resolvePosterDragTarget(
  * Exact PosterLayout.clampAnchor from yours_share_models.dart:72-80.
  * `x`: offset from left edge; `bottom`: offset from bottom edge.
  */
+export function movePosterCard(anchor: { x: number; bottom: number }, dx: number, dy: number,
+  width: number, height: number) {
+  // Restoring a hidden metric can move the displayed card away from its saved anchor.
+  const start = clampPosterCardAnchor(anchor.x, anchor.bottom, width, height)
+  return clampPosterCardAnchor(start.x + dx, start.bottom - dy, width, height)
+}
+
 export function clampPosterCardAnchor(
   rawX: number,
   rawBottom: number,

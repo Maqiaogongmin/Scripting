@@ -12,6 +12,8 @@ import {
   spawnThrowBurst,
 } from "../scripts/Yours/ui/mood-burst-engine.ts"
 import {
+  movePosterCard,
+  zoomPhoto,
   photoPlacement,
   clampPosterCardAnchor,
   computePosterBaseScale,
@@ -19,6 +21,36 @@ import {
   posterStackSlotAt,
   resolvePosterDragTarget,
 } from "../scripts/Yours/ui/poster-stack-math.ts"
+
+test("zoom preserves a panned focal point until the photo hits its edge", () => {
+  const image = { width: 1600, height: 900 }
+  const crop = { zoom: 1.5, x: 120, y: -60 }
+  const enlarged = photoPlacement(image, zoomPhoto(crop, 0.25))
+  assert.equal(enlarged.x, 140)
+  assert.equal(enlarged.y, -70)
+  assert.deepEqual(zoomPhoto(enlarged, -0.25), crop)
+  assert.equal(Math.abs(photoPlacement(image, zoomPhoto(crop, -1)).y), 0)
+})
+
+test("restored metrics start dragging from the visible edge and keep the exported anchor", () => {
+  const saved = { x: 14, bottom: 414 }
+  const moved = movePosterCard(saved, 2, 5, 312, 200)
+  assert.deepEqual(moved, { x: 16, bottom: 329 })
+  assert.deepEqual(movePosterCard(moved, 0, 0, 312, 200), moved)
+})
+
+test("long poster pulls keep the release target visible", () => {
+  for (const count of [1, 2, 3]) {
+    for (let i = 0; i < count; i++) {
+      for (const dx of [-1000, -320, 320, 1000]) {
+        const pos = computePosterDragPos(i, dx, i, count)
+        const target = resolvePosterDragTarget(i, dx, 0, count)
+        assert.equal(Math.round(pos) || 0, target)
+        assert.equal(posterStackSlotAt(target - pos).opacity, 1)
+      }
+    }
+  }
+})
 
 test("photo crop fills the poster at every edge and clamps zoom", () => {
   for (const [width, height] of [[1600, 900], [900, 2000], [340, 544]]) {

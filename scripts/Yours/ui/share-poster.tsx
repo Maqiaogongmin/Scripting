@@ -34,7 +34,8 @@ import { YoursBrandMark } from "./glass"
 import {
   CENTER_CROP,
   photoPlacement,
-  clampPosterCardAnchor,
+  movePosterCard,
+  zoomPhoto,
   computePosterBaseScale,
   computePosterDragPos,
   POSTER_EXPORT_WIDTH,
@@ -179,12 +180,7 @@ function PosterCanvasContent({
   const remove = (key: string) => (onRemove ? () => onRemove(key) : undefined)
 
   const estCardH = estimateCardHeight(visible)
-  const clamped = clampPosterCardAnchor(
-    anchor.x + liveDrag.x,
-    anchor.bottom - liveDrag.y,
-    CARD_WIDTH,
-    estCardH,
-  )
+  const clamped = movePosterCard(anchor, liveDrag.x, liveDrag.y, CARD_WIDTH, estCardH)
   const cardTop = POSTER_HEIGHT - clamped.bottom - estCardH
   const posterLedgeTop = cardVisible ? Math.max(96, cardTop) : POSTER_HEIGHT + 40
 
@@ -385,9 +381,8 @@ function PosterCanvasContent({
                     setLiveDrag({ x: v.translation.width, y: v.translation.height })
                   })
                   .onEnded((v) => {
-                    const next = clampPosterCardAnchor(
-                      anchor.x + v.translation.width,
-                      anchor.bottom - v.translation.height,
+                    const next = movePosterCard(
+                      anchor, v.translation.width, v.translation.height,
                       CARD_WIDTH,
                       estCardH,
                     )
@@ -712,12 +707,7 @@ export function SharePosterSheet({
                     kinds.length,
                   )
                   setDragDx(0)
-                  if (target !== frontIndex) {
-                    HapticFeedback.selection()
-                    setFrontIndex(target)
-                    setSavedOk(false)
-                    setStatusText("")
-                  }
+                  selectIndex(target)
                 })}
             >
               {stackOrder.map(({ k, idx }) => {
@@ -774,6 +764,7 @@ export function SharePosterSheet({
                             isFront
                               ? (nextAnchor) => {
                                   setSavedOk(false)
+                                  setStatusText("")
                                   setAnchorByKind((prev) => ({ ...prev, [k]: nextAnchor }))
                                 }
                               : undefined
@@ -809,10 +800,10 @@ export function SharePosterSheet({
         {kind === "photo" && photo ? (
           <HStack spacing={12} frame={{ height: 38 }}>
             {cropping ? <Button systemImage="minus.magnifyingglass" title="" disabled={crop.zoom <= 1}
-              action={() => adjustCrop({ ...crop, zoom: crop.zoom - 0.25 })} /> : null}
+              action={() => adjustCrop(zoomPhoto(crop, -0.25))} /> : null}
             {cropping ? <Text font={13} foregroundStyle={palette.fg}>{`${crop.zoom}×`}</Text> : null}
             {cropping ? <Button systemImage="plus.magnifyingglass" title="" disabled={crop.zoom >= 3}
-              action={() => adjustCrop({ ...crop, zoom: crop.zoom + 0.25 })} /> : null}
+              action={() => adjustCrop(zoomPhoto(crop, 0.25))} /> : null}
             {cropping ? <Button title={uiText(locale, "重置", "Reset", "リセット")} action={() => adjustCrop(CENTER_CROP)} /> : null}
             <Button title={cropping ? uiText(locale, "完成", "Done", "完了") : uiText(locale, "调整取景", "Adjust crop", "位置を調整")}
               systemImage={cropping ? "checkmark" : "crop"} action={() => {
