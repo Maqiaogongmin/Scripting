@@ -30,7 +30,7 @@ import {
   spawnThrowBurst,
   type ThrowParticle,
 } from "./mood-burst-engine"
-import type { YoursPalette } from "./theme"
+import { cardSurface, type YoursPalette } from "./theme"
 import { getMoodImage } from "./weather-scene"
 
 export interface MoodBurstController {
@@ -162,7 +162,7 @@ export function YoursMoodPicker({
     <HStack
       padding={{ horizontal: 10, vertical: 6 }}
       frame={{ maxWidth: "infinity", height: 56 }}
-      background={palette.surface}
+      background={cardSurface(palette)}
       clipShape={{ type: "rect", cornerRadius: 999, style: "continuous" }}
       overlay={
         <RoundedRectangle

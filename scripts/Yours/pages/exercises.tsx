@@ -217,7 +217,7 @@ export function ExerciseLibraryPage({
           spacing={12}
           padding={{ horizontal: 16, vertical: 11 }}
           frame={{ maxWidth: "infinity" }}
-          background={palette.surface}
+          background={cardSurface(palette)}
           clipShape={{ type: "rect", cornerRadius: 22, style: "continuous" }}
           overlay={<CardBorderOverlay radius={22} color={palette.border} />}
         >
@@ -636,7 +636,7 @@ function YoursChoiceChips({
         >
           <HStack
             frame={{ maxWidth: "infinity", height: 34 }}
-            background={palette.surface}
+            background={cardSurface(palette)}
             clipShape={{ type: "capsule", style: "continuous" }}
             overlay={
               <RoundedRectangle
@@ -878,7 +878,7 @@ export function ExerciseSheetModal({
                 alignment="leading"
                 padding={{ horizontal: 14, vertical: 12 }}
                 frame={{ maxWidth: "infinity", minHeight: 88, alignment: "topLeading" }}
-                background={palette.surface}
+                background={cardSurface(palette)}
                 clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
                 overlay={
                   <CardBorderOverlay
@@ -1073,7 +1073,7 @@ export function ExercisePickerView({
           spacing={12}
           padding={{ horizontal: 16, vertical: 11 }}
           frame={{ maxWidth: "infinity" }}
-          background={palette.surface}
+          background={cardSurface(palette)}
           clipShape={{ type: "capsule", style: "continuous" }}
           overlay={
             <RoundedRectangle
@@ -1156,7 +1156,7 @@ export function ExercisePickerView({
                     spacing={12}
                     padding={14}
                     frame={{ maxWidth: "infinity", alignment: "leading" }}
-                    background={palette.surface}
+                    background={cardSurface(palette)}
                     clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
                     overlay={<CardBorderOverlay radius={16} color={palette.border} />}
                   >

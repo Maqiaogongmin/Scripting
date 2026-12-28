@@ -18,7 +18,7 @@ import {
 } from "scripting"
 import { getBrandIconImage, TAB_SVG_TEMPLATE_CODE, type TabIconKey } from "../assets/icons"
 import { uiText, type AppLocale } from "../l10n/index"
-import { brandMarkRadius, LAYOUT, RADII, TYPOGRAPHY, type YoursPalette } from "./theme"
+import { brandMarkRadius, cardSurface, LAYOUT, RADII, TYPOGRAPHY, type YoursPalette } from "./theme"
 
 type GlassChild = VirtualNode | null | undefined | boolean
 
@@ -51,15 +51,20 @@ type NavigationProps = {
   reduceMotion: boolean
 }
 
-export function FrostedSurface({ palette, radius }: { palette: YoursPalette; radius: number }) {
+export function FrostedSurface({ palette, radius, tint }: {
+  palette: YoursPalette
+  radius: number
+  tint?: YoursPalette["accent"]
+}) {
   const dark = palette.brightness === "dark"
   return (
     <RoundedRectangle
       cornerRadius={radius} style="continuous" fill="thinMaterial"
       overlay={<RoundedRectangle cornerRadius={radius} style="continuous"
-        fill={dark ? "rgba(32,32,45,0.80)" : "rgba(255,255,255,0.62)"}
+        fill={tint ? { color: tint, opacity: 0.94 } : dark ? "rgba(32,32,45,0.80)" : "rgba(255,255,255,0.62)"}
         stroke={{ shapeStyle: dark ? "rgba(255,255,255,0.15)" : "rgba(31,26,23,0.09)", strokeStyle: { lineWidth: 1 } }} />}
-      shadow={{ color: dark ? "rgba(0,0,0,0.28)" : "rgba(0,0,0,0.09)", radius: 16, y: 8 }}
+      shadow={{ color: dark ? "rgba(0,0,0,0.28)" : "rgba(0,0,0,0.09)",
+        radius: radius <= 24 ? 8 : 16, y: radius <= 24 ? 4 : 8 }}
       allowsHitTesting={false}
     />
   )
@@ -191,7 +196,7 @@ export function YoursGlassCard({
   const normalized = normalizeChildren(children)
   return (
     <ZStack background={glass ? <FrostedSurface palette={palette} radius={radius} /> : (
-      <RoundedRectangle cornerRadius={radius} style="continuous" fill={palette.surface}
+      <RoundedRectangle cornerRadius={radius} style="continuous" fill={cardSurface(palette)}
         stroke={{ shapeStyle: palette.border, strokeStyle: { lineWidth: 0.8 } }} />
     )}>
       <VStack alignment="leading" spacing={LAYOUT.compactGap} padding={padding}>

@@ -30,7 +30,7 @@ import {
 import type { DailyTrainingRecord, SessionWithLogs } from "../data/models"
 import { formatVolume } from "../data/stats"
 import { t, uiText, type AppLocale } from "../l10n/index"
-import { YoursBrandMark } from "./glass"
+import { FrostedSurface, YoursBrandMark } from "./glass"
 import {
   photoPlacement,
   movePosterCard,
@@ -303,21 +303,7 @@ function PosterCanvasContent({
           <Button action={onPickPhoto} buttonStyle="plain">
             <ZStack
               frame={{ width: 32, height: 32 }}
-              glassEffect={{
-                glass: UIGlass.regular().interactive(true),
-                shape: "circle",
-              }}
-              overlay={
-                <RoundedRectangle
-                  cornerRadius={999}
-                  fill="clear"
-                  stroke={{
-                    shapeStyle: light ? "rgba(0,0,0,0.08)" : "rgba(255,255,255,0.16)",
-                    strokeStyle: { lineWidth: 1 },
-                  }}
-                  allowsHitTesting={false}
-                />
-              }
+              background={<FrostedSurface palette={palette} radius={16} />}
             >
               <Image systemName="arrow.clockwise" font={15} fontWeight="semibold" foregroundStyle={palette.fg} />
             </ZStack>
@@ -622,24 +608,7 @@ export function SharePosterSheet({
             spacing={6}
             padding={{ leading: 13, trailing: 17 }}
             frame={{ height: 40 }}
-            glassEffect={{
-              glass: UIGlass.regular()
-                .tint(light ? "rgba(255, 255, 255, 0.72)" : "rgba(36, 36, 49, 0.65)")
-                .interactive(true),
-              shape: { type: "capsule", style: "continuous" },
-            }}
-            overlay={
-              <RoundedRectangle
-                cornerRadius={999}
-                fill="clear"
-                stroke={{
-                  shapeStyle: light ? "rgba(0, 0, 0, 0.08)" : "rgba(255, 255, 255, 0.14)",
-                  strokeStyle: { lineWidth: 1 },
-                }}
-                allowsHitTesting={false}
-              />
-            }
-            shadow={{ color: "rgba(0,0,0,0.12)", radius: 14, y: 4 }}
+            background={<FrostedSurface palette={palette} radius={20} />}
             opacity={saveDisabled ? 0.42 : 1}
           >
             <Image

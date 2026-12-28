@@ -27,7 +27,7 @@ import {
 import { t, type AppLocale } from "../l10n/index"
 import type { ICloudBackupStatus } from "../runtime/scripting-adapters"
 import { YoursBrandMark, YoursHoldButton } from "../ui/glass"
-import type { YoursPalette } from "../ui/theme"
+import { cardSurface, type YoursPalette } from "../ui/theme"
 import {
   APP_VERSION,
   formatDataManagementDate,
@@ -367,7 +367,7 @@ function RestoreOptionTile({
         spacing={12}
         padding={{ horizontal: 16, vertical: 10 }}
         frame={{ maxWidth: "infinity", minHeight: 66 }}
-        background={palette.surface}
+        background={cardSurface(palette)}
         clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}
         overlay={<CardBorderOverlay radius={18} color={palette.border} />}
       >
@@ -516,7 +516,7 @@ export function ProfileRestoreSheet({
             spacing={12}
             padding={{ horizontal: 16, vertical: 14 }}
             frame={{ maxWidth: "infinity" }}
-            background={palette.surface}
+            background={cardSurface(palette)}
             clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}
             overlay={<CardBorderOverlay radius={18} color={palette.border} />}
           >
@@ -713,7 +713,7 @@ export function ProfileServerSettingsSheet({
         <HStack
           padding={{ horizontal: 14, vertical: 12 }}
           frame={{ maxWidth: "infinity" }}
-          background={palette.surface}
+          background={cardSurface(palette)}
           clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
           overlay={
             <CardBorderOverlay
@@ -755,7 +755,7 @@ export function ProfileServerSettingsSheet({
           spacing={8}
           padding={{ leading: 14, trailing: 10, vertical: 10 }}
           frame={{ maxWidth: "infinity" }}
-          background={palette.surface}
+          background={cardSurface(palette)}
           clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
           overlay={
             <CardBorderOverlay
@@ -821,7 +821,7 @@ export function ProfileServerSettingsSheet({
             <HStack
               padding={{ horizontal: 16 }}
               frame={{ height: 42 }}
-              background={palette.surface}
+              background={cardSurface(palette)}
               clipShape={{ type: "rect", cornerRadius: 14, style: "continuous" }}
               overlay={<CardBorderOverlay radius={14} color={palette.border} />}
             >

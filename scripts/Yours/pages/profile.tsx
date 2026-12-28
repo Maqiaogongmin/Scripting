@@ -31,7 +31,7 @@ import type { ProfileSummary, VolumeRange } from "../data/models"
 import { resolveLocale, t, uiText, type AppLocale, type LocaleSetting } from "../l10n/index"
 import type { ICloudBackupStatus } from "../runtime/scripting-adapters"
 import { PREF_KEYS, type ThemeModeSetting } from "../transfer/preferences"
-import { YoursGlassTabs } from "../ui/glass"
+import { FrostedSurface, YoursGlassTabs } from "../ui/glass"
 import { YoursRollingNumber } from "../ui/rolling-number"
 import { cardSurface, LAYOUT, type YoursPalette } from "../ui/theme"
 import {
@@ -639,7 +639,7 @@ function YoursDataManagementView({
                 spacing={12}
                 padding={16}
                 frame={{ maxWidth: "infinity" }}
-                background={palette.surface}
+                background={cardSurface(palette)}
                 clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
                 overlay={<CardBorderOverlay radius={24} color={palette.border} />}
               >
@@ -1700,7 +1700,7 @@ export function ProfilePage({
           spacing={0}
           padding={{ leading: 16, trailing: 16, top: 16, bottom: 18 }}
           frame={{ maxWidth: "infinity" }}
-          background={palette.surface}
+          background={cardSurface(palette)}
           clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
           overlay={<CardBorderOverlay radius={24} color={palette.border} />}
         >
@@ -1791,7 +1791,7 @@ export function ProfilePage({
         <Button action={onExit} buttonStyle="plain" padding={{ top: 20 }}>
           <Text font={16} fontWeight="semibold" foregroundStyle={palette.fg}
             frame={{ maxWidth: "infinity", minHeight: 48 }}
-            glassEffect={{ glass: UIGlass.regular().interactive(true), shape: { type: "capsule", style: "continuous" } }}
+            background={<FrostedSurface palette={palette} radius={24} />}
           >
             {uiText(locale, "退出有思", "Exit Yours", "Yoursを終了")}
           </Text>

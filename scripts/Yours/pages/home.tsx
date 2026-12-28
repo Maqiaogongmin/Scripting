@@ -29,7 +29,7 @@ import { t, uiText, type AppLocale } from "../l10n/index"
 import { FrostedSurface, YoursGlassCard, YoursHoldButton } from "../ui/glass"
 import { MoodBurstOverlay, useMoodBurstController, YoursMoodPicker } from "../ui/mood-picker"
 import { SharePosterSheet } from "../ui/share-poster"
-import { LAYOUT, TYPOGRAPHY, type YoursPalette } from "../ui/theme"
+import { cardSurface, LAYOUT, TYPOGRAPHY, type YoursPalette } from "../ui/theme"
 import { YoursWeatherScene } from "../ui/weather-scene"
 import { ExercisePickerView } from "./exercises"
 
@@ -1122,7 +1122,7 @@ function WorkoutRecordDetailView({
                               spacing={8}
                               padding={12}
                               frame={{ maxWidth: "infinity", alignment: "leading" }}
-                              background={palette.surface}
+                              background={cardSurface(palette)}
                               clipShape={{ type: "rect", cornerRadius: 14, style: "continuous" }}
                               overlay={
                                 <RoundedRectangle

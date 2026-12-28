@@ -30,7 +30,7 @@ import type { CustomExercise, RecordMode, WorkoutMood } from "../data/models"
 import { normalizeRecordMode, normalizeTargetSetsForRecordMode } from "../data/models"
 import { formatDuration } from "../data/stats"
 import { t, uiText, type AppLocale } from "../l10n/index"
-import { YoursGlassTabs } from "../ui/glass"
+import { FrostedSurface, YoursGlassTabs } from "../ui/glass"
 import { sheenStart } from "../workout/rest-timer"
 import { MoodBurstOverlay, useMoodBurstController, YoursMoodPicker } from "../ui/mood-picker"
 import { LAYOUT, type YoursPalette } from "../ui/theme"
@@ -666,20 +666,7 @@ export function WorkoutModePage({
                       spacing={0}
                       padding={22}
                       frame={{ width: summaryMaxW, alignment: "leading" }}
-                      glassEffect={{
-                        glass: UIGlass.regular()
-                          .tint(
-                            palette.brightness === "light"
-                              ? "rgba(255, 255, 255, 0.78)"
-                              : "rgba(36, 36, 49, 0.66)",
-                          )
-                          .interactive(true),
-                        shape: {
-                          type: "rect",
-                          cornerRadius: WORKOUT_CARD_RADIUS,
-                          style: "continuous",
-                        },
-                      }}
+                      background={<FrostedSurface palette={palette} radius={WORKOUT_CARD_RADIUS} />}
                       overlay={
                         <RoundedRectangle
                           cornerRadius={WORKOUT_CARD_RADIUS}
@@ -692,14 +679,6 @@ export function WorkoutModePage({
                           allowsHitTesting={false}
                         />
                       }
-                      shadow={{
-                        color:
-                          palette.brightness === "dark"
-                            ? "rgba(0,0,0,0.45)"
-                            : "rgba(30,30,36,0.16)",
-                        radius: 26,
-                        y: 14,
-                      }}
                     >
                       <Text font={26} fontWeight="heavy" foregroundStyle={palette.fg}>
                         {t(locale, "workoutComplete")}

@@ -774,7 +774,7 @@ function PlanDetailView({
               spacing={6}
               padding={18}
               frame={{ maxWidth: "infinity", alignment: "leading" }}
-              background={palette.surface}
+              background={cardSurface(palette)}
               clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
               overlay={<CardBorderOverlay radius={24} color={palette.border} />}
             >
@@ -812,7 +812,7 @@ function PlanDetailView({
                     spacing={0}
                     padding={14}
                     frame={{ maxWidth: "infinity", alignment: "leading" }}
-                    background={palette.surface}
+                    background={cardSurface(palette)}
                     clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
                     overlay={<CardBorderOverlay radius={24} color={palette.border} />}
                   >
@@ -1190,7 +1190,7 @@ function PlanEditView({
               font={15}
               foregroundStyle={palette.fg}
               padding={{ horizontal: 14, vertical: 12 }}
-              background={palette.surface}
+              background={cardSurface(palette)}
               clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
               overlay={<CardBorderOverlay radius={16} color={palette.border} />}
             />
@@ -1210,7 +1210,7 @@ function PlanEditView({
                 spacing={6}
                 padding={{ horizontal: 14, vertical: 11 }}
                 frame={{ maxWidth: "infinity" }}
-                background={palette.surface}
+                background={cardSurface(palette)}
                 clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
                 overlay={<CardBorderOverlay radius={16} color={palette.border} />}
               >
@@ -1257,7 +1257,7 @@ function PlanEditView({
                 spacing={6}
                 padding={{ horizontal: 14, vertical: 11 }}
                 frame={{ maxWidth: "infinity" }}
-                background={palette.surface}
+                background={cardSurface(palette)}
                 clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
                 overlay={<CardBorderOverlay radius={16} color={palette.border} />}
               >
@@ -1363,7 +1363,7 @@ function PlanEditView({
                             spacing={3}
                             padding={12}
                             frame={{ maxWidth: "infinity", minHeight: 82, alignment: "topLeading" }}
-                            background={palette.surface}
+                            background={cardSurface(palette)}
                             clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}
                             overlay={<CardBorderOverlay radius={18} color={palette.border} />}
                             onTapGesture={() => setEditingDay({ week, day: dayNum })}
@@ -1541,7 +1541,7 @@ function DayEditView({
               font={15}
               foregroundStyle={palette.fg}
               padding={{ horizontal: 14, vertical: 12 }}
-              background={palette.surface}
+              background={cardSurface(palette)}
               clipShape={{ type: "rect", cornerRadius: 16, style: "continuous" }}
               overlay={<CardBorderOverlay radius={16} color={palette.border} />}
             />
@@ -1607,7 +1607,7 @@ function DayEditView({
                     spacing={10}
                     padding={14}
                     frame={{ maxWidth: "infinity", alignment: "leading" }}
-                    background={palette.surface}
+                    background={cardSurface(palette)}
                     clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }}
                     overlay={<CardBorderOverlay radius={24} color={palette.border} />}
                   >

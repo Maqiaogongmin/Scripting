@@ -83,7 +83,7 @@ import {
 } from "./transfer/server-sync-v2"
 import { exportVault, importVaultInbox } from "./transfer/vault-v1"
 import { useClock } from "./ui/workout-components"
-import { YoursBrandMark, YoursBottomBar, YoursSideRail, YoursTabIcon } from "./ui/glass"
+import { FrostedSurface, YoursBrandMark, YoursBottomBar, YoursSideRail, YoursTabIcon } from "./ui/glass"
 import { getPalette, LAYOUT, TYPOGRAPHY } from "./ui/theme"
 import { evaluateRestTimer, formatRestCountdown, OVERTIME_HAPTIC_GAP_MS } from "./workout/rest-timer"
 import { WorkoutSessionController } from "./workout/session-controller"
@@ -131,11 +131,7 @@ function WorkoutBubble({ controller, locale, palette, isLandscapeTablet, onOpen 
         <HStack
           spacing={7}
           padding={{ horizontal: 14, vertical: 10 }}
-          glassEffect={{
-            glass: UIGlass.regular().tint(bubbleColor).interactive(true),
-            shape: { type: "capsule", style: "continuous" },
-          }}
-          shadow={{ color: "rgba(0, 0, 0, 0.25)", radius: 10, y: 4 }}
+          background={<FrostedSurface palette={palette} radius={22} tint={bubbleColor} />}
         >
           <Image
             systemName={isOvertimeBubble ? "bolt.fill" : "timer"}
