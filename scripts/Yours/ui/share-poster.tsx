@@ -603,7 +603,7 @@ export function SharePosterSheet({
     >
       {/* Top Bar matching Flutter _YoursWorkoutSharePosterPage: bare `<` left, white glass `↓ 保存` right */}
       <HStack
-        padding={{ leading: 68, trailing: 20, top: 14, bottom: 8 }}
+        padding={{ horizontal: 20, top: 14, bottom: 8 }}
         frame={{ maxWidth: "infinity" }}
       >
         <Button action={onClose} buttonStyle="plain">

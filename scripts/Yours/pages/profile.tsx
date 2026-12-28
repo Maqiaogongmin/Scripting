@@ -28,7 +28,7 @@ import {
 } from "scripting"
 import { PageScroll } from "../ui/page-scroll"
 import type { ProfileSummary, VolumeRange } from "../data/models"
-import { resolveLocale, t, type AppLocale, type LocaleSetting } from "../l10n/index"
+import { resolveLocale, t, uiText, type AppLocale, type LocaleSetting } from "../l10n/index"
 import type { ICloudBackupStatus } from "../runtime/scripting-adapters"
 import { PREF_KEYS, type ThemeModeSetting } from "../transfer/preferences"
 import { YoursGlassTabs } from "../ui/glass"
@@ -1428,6 +1428,7 @@ function AppearanceSegmentedControl({
 }
 
 export function ProfilePage({
+  onExit,
   summary,
   volumeRange,
   onChangeVolumeRange,
@@ -1441,6 +1442,7 @@ export function ProfilePage({
   palette,
   onOpenSheet,
 }: {
+  onExit: () => void
   summary: ProfileSummary
   volumeRange: VolumeRange
   onChangeVolumeRange: (range: VolumeRange) => void
@@ -1785,6 +1787,15 @@ export function ProfilePage({
             onTap={() => setSubView("settings")}
           />
         </YoursSurfaceCard>
+
+        <Button action={onExit} buttonStyle="plain" padding={{ top: 20 }}>
+          <Text font={16} fontWeight="semibold" foregroundStyle={palette.fg}
+            frame={{ maxWidth: "infinity", minHeight: 48 }}
+            glassEffect={{ glass: UIGlass.regular().interactive(true), shape: { type: "capsule", style: "continuous" } }}
+          >
+            {uiText(locale, "退出有思", "Exit Yours", "Yoursを終了")}
+          </Text>
+        </Button>
       </VStack>
     </PageScroll>
   )
