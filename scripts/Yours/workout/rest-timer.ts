@@ -14,6 +14,7 @@ export interface RestTimerState {
   deadlineMs: number
   targetFlat: number | null
   sourceLogId: number | null
+  adjusted?: boolean
   overtimeTriggered: boolean
   highlightUntilMs: number | null
 }
@@ -77,10 +78,8 @@ export function adjustRestTimer(
   // Clamp within [5, 3600] while trying to keep at least 5s remaining from now
   const minFromNow = Math.ceil(elapsedSeconds) + MIN_REST_SECONDS
   if (deltaSeconds < 0) {
-    nextPlanned = Math.max(MIN_REST_SECONDS, Math.min(MAX_REST_SECONDS, nextPlanned))
-    if (nextPlanned < minFromNow && state.plannedSeconds > minFromNow) {
-      nextPlanned = Math.min(MAX_REST_SECONDS, minFromNow)
-    }
+    if (state.plannedSeconds <= minFromNow) return state
+    nextPlanned = Math.max(minFromNow, nextPlanned)
   } else {
     nextPlanned = Math.min(MAX_REST_SECONDS, Math.max(MIN_REST_SECONDS, nextPlanned))
   }
@@ -90,7 +89,7 @@ export function adjustRestTimer(
     ...state,
     plannedSeconds: nextPlanned,
     deadlineMs: nextDeadlineMs,
-    overtimeTriggered: stillOvertime ? state.overtimeTriggered : false,
+    adjusted: state.adjusted || nextPlanned !== state.plannedSeconds,
     highlightUntilMs: stillOvertime ? state.highlightUntilMs : null,
   }
 }

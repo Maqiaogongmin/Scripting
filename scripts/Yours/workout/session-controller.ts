@@ -358,6 +358,10 @@ export class WorkoutSessionController {
     this.emit()
 
     try {
+      const timer = this.restTimer
+      const source = !isUpdate && timer.active && timer.adjusted
+        ? this.logs.find((log) => log.id === timer.sourceLogId)
+        : undefined
       const saved = await this.repo.saveSetLog({
         sessionId: this.session.id,
         routineId: this.session.routineId,
@@ -375,7 +379,8 @@ export class WorkoutSessionController {
         restSeconds,
         note: inputs.noteText,
         noteEdited: inputs.noteEdited || inputs.noteText.trim().length > 0,
-      })
+      }, source ? { logId: source.id, seconds: timer.plannedSeconds } : undefined)
+      if (source) source.restSeconds = timer.plannedSeconds
 
       // Update local state atomically
       const idx = this.logs.findIndex(
@@ -457,23 +462,31 @@ export class WorkoutSessionController {
   }
 
   adjustRest(deltaSeconds: number): void {
-    if (!this.restTimer.active) return
+    if (!this.restTimer.active || this.saving) return
     this.restTimer = adjustRestTimer(this.restTimer, deltaSeconds, this.nowMs())
     this.emit()
   }
 
   async skipRest(): Promise<void> {
-    if (!this.restTimer.active) return
+    if (!this.restTimer.active || this.saving) return
     const { snapshot } = evaluateRestTimer(this.restTimer, this.nowMs())
     const sourceLogId = this.restTimer.sourceLogId
-    const actualElapsed = Math.max(0, snapshot.elapsedSeconds)
-    this.restTimer = createIdleRestTimer()
-    if (sourceLogId != null) {
-      await this.repo.updateLogRestSeconds(sourceLogId, actualElapsed)
-      const log = this.logs.find((l) => l.id === sourceLogId)
-      if (log) log.restSeconds = actualElapsed
-    }
+    this.saving = true
+    this.lastError = null
     this.emit()
+    try {
+      if (sourceLogId != null) {
+        await this.repo.updateLogRestSeconds(sourceLogId, snapshot.elapsedSeconds)
+        const log = this.logs.find((l) => l.id === sourceLogId)
+        if (log) log.restSeconds = snapshot.elapsedSeconds
+      }
+      this.restTimer = createIdleRestTimer()
+    } catch (err) {
+      this.lastError = err instanceof Error ? err.message : String(err)
+    } finally {
+      this.saving = false
+      this.emit()
+    }
   }
 
   tickRest(nowMs?: number): void {

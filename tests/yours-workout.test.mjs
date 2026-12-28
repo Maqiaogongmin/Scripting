@@ -58,6 +58,15 @@ function createDb() {
   }
 }
 
+test('last five seconds cannot be cut and an extended rest only buzzes once', () => {
+  const timer = startRestTimer(0, 30, 1, 99)
+  for (const now of [25000, 27000, 31000]) assert.equal(adjustRestTimer(timer, -15, now), timer)
+  const expired = evaluateRestTimer(timer, 31000).nextState
+  const extended = adjustRestTimer(expired, 15, 31000)
+  assert.equal(evaluateRestTimer(extended, 31000).snapshot.remainingSeconds, 14)
+  assert.equal(evaluateRestTimer(extended, 46000).snapshot.shouldFireOvertimeHaptic, false)
+})
+
 test("Section 4.1 canonical scenario: Bench x2, Free x1, Bench x1 with drafts, wrap-around, edit, undo, resume", async () => {
   const adapter = createDb()
   await migrateLocalTrainingDatabase(adapter)
@@ -107,9 +116,18 @@ test("Section 4.1 canonical scenario: Bench x2, Free x1, Bench x1 with drafts, w
   assert.equal(ctrl.expectedFlat, 1) // viewing does NOT move expectedFlat
 
   // 3. Complete free record (action 1, set 1) and final bench (action 2, set 1)
+  ctrl.adjustRest(15)
+  await adapter.execute(`CREATE TRIGGER reject_set BEFORE INSERT ON local_workout_logs
+    BEGIN SELECT RAISE(ABORT, 'write failed'); END`)
+  assert.equal((await ctrl.submitSet(1, 1)).ok, false)
+  assert.equal((await repo.getLogsForSession(session.id))[0].restSeconds, 90)
+  assert.equal(ctrl.restTimer.plannedSeconds, 105)
+  await adapter.execute('DROP TRIGGER reject_set')
   const rFree = await ctrl.submitSet(1, 1, { weightText: "0", durationText: "45" })
   assert.equal(rFree.ok, true)
   assert.equal(rFree.finishedNow, false)
+  assert.equal((await repo.getLogsForSession(session.id))[0].restSeconds, 105)
+  assert.equal(ctrl.logs[0].restSeconds, 105)
 
   const rLast = await ctrl.submitSet(2, 1, { weightText: "50", repsText: "10" })
   assert.equal(rLast.ok, true)
@@ -123,6 +141,17 @@ test("Section 4.1 canonical scenario: Bench x2, Free x1, Bench x1 with drafts, w
   assert.equal(rEdit.ok, true)
   assert.equal(rEdit.isUpdate, true)
   assert.equal(ctrl.expectedFlat, prevExpected)
+
+  clockMs += 12_500
+  await adapter.execute(`CREATE TRIGGER reject_rest BEFORE UPDATE ON local_workout_logs
+    BEGIN SELECT RAISE(ABORT, 'rest failed'); END`)
+  await ctrl.skipRest()
+  assert.equal(ctrl.restTimer.active, true)
+  assert.match(ctrl.lastError, /rest failed/)
+  await adapter.execute('DROP TRIGGER reject_rest')
+  await ctrl.skipRest()
+  assert.equal(ctrl.restTimer.active, false)
+  assert.equal((await repo.getLogsForSession(session.id)).find(l => l.actionIndex === 2).restSeconds, 12)
 
   // 5. Complete second bench set -> enters completion card
   const r2 = await ctrl.submitSet(0, 2, { weightText: "62.5", repsText: "8" })

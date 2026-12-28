@@ -662,14 +662,17 @@ export class LocalTrainingRepository {
    * and clears its corresponding draft. Never matches by exercise name alone so duplicate
    * exercise blocks remain strictly isolated.
    */
-  async saveSetLog(input: SaveSetLogInput): Promise<WorkoutLog> {
+  async saveSetLog(input: SaveSetLogInput, previousRest?: { logId: number; seconds: number }): Promise<WorkoutLog> {
     const existing = await this.db.fetchOne<Row>(
       `SELECT * FROM local_workout_logs
        WHERE session_id = ? AND action_index = ? AND set_index = ?
        ORDER BY id DESC LIMIT 1`,
       [input.sessionId, input.actionIndex, input.setIndex]
     )
-    return this.writeSetLog(input, existing, true)
+    const steps = previousRest && !existing
+      ? await this.restUpdateSteps(previousRest.logId, previousRest.seconds)
+      : []
+    return this.writeSetLog(input, existing, true, steps)
   }
 
   async updateSetLog(logId: number, values: SetLogValues): Promise<WorkoutLog> {
@@ -685,11 +688,11 @@ export class LocalTrainingRepository {
     input: SaveSetLogInput,
     existing: Row | null,
     clearDraft: boolean,
+    steps: TransactionStep[] = [],
   ): Promise<WorkoutLog> {
     const now = nowUnixSeconds()
     const syncId = existing ? String(existing.sync_id || generateUuid()) : generateUuid()
     const mode = normalizeRecordMode(input.recordMode)
-    const steps: TransactionStep[] = []
 
     if (existing) {
       steps.push({
@@ -828,12 +831,16 @@ export class LocalTrainingRepository {
   }
 
   async updateLogRestSeconds(logId: number, restSeconds: number): Promise<void> {
+    const steps = await this.restUpdateSteps(logId, restSeconds)
+    if (steps.length) await this.db.transaction(steps)
+  }
+
+  private async restUpdateSteps(logId: number, restSeconds: number): Promise<TransactionStep[]> {
     const existing = await this.db.fetchOne<Row>(
       "SELECT * FROM local_workout_logs WHERE id = ?",
       [logId]
     )
-    if (!existing) return
-    if (existing.rest_seconds === restSeconds) return
+    if (!existing || existing.rest_seconds === restSeconds) return []
     const now = nowUnixSeconds()
     const syncId = String(existing.sync_id || "")
     const steps: TransactionStep[] = [
@@ -854,7 +861,7 @@ export class LocalTrainingRepository {
         )
       )
     }
-    await this.db.transaction(steps)
+    return steps
   }
 
   async updateSessionActionsSnapshot(
