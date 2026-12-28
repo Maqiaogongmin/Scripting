@@ -224,7 +224,7 @@ export function HomePage({
                 <HStack alignment="top" frame={{ height: showCalendar ? HERO_HEIGHT : 44 }}>
                   {showCalendar && !mood ? (
                     <Text
-                      font={205}
+                      font={Math.min(205, (viewW - 2 * LAYOUT.pageInset - 104) / 1.2)}
                       fontWeight="black"
                       fontWidth="condensed"
                       fixedSize={true}
@@ -242,9 +242,10 @@ export function HomePage({
                       HapticFeedback.selection()
                       setShowConfig(!showConfig)
                     }}
+                    padding={{ trailing: 44 }}
                     buttonStyle="plain"
                   >
-                    <ZStack frame={{ width: 38, height: 38 }}>
+                    <ZStack frame={{ width: 44, height: 44 }}>
                       <Image
                         systemName="gearshape"
                         font={19}
