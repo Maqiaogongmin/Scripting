@@ -200,7 +200,6 @@ export function HomePage({
 
   const HERO_TOP_PAD = 12
   const HERO_HEIGHT = 132
-  const DAY_CARD_TOP_Y = HERO_TOP_PAD + HERO_HEIGHT + LAYOUT.componentGap
 
   return (
     <GeometryReader frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
@@ -215,14 +214,14 @@ export function HomePage({
             ignoresSafeArea={{ regions: "container", edges: "all" }}
             allowsHitTesting={false}
           >
-            {mood ? (
+            {mood && !showCalendar ? (
               <YoursWeatherScene
                 key={mood}
                 light={palette.brightness === "light"}
                 mood={mood}
                 paused={weatherPaused}
                 showMoodEmojis={showCalendar}
-                ledgeTop={(showCalendar ? DAY_CARD_TOP_Y : viewH) + viewportGeo.safeAreaInsets.top}
+                ledgeTop={viewH + viewportGeo.safeAreaInsets.top}
                 ledgeInset={LAYOUT.pageInset}
               />
             ) : null}
@@ -230,6 +229,7 @@ export function HomePage({
           <ScrollView
             tint={palette.accent}
             frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+            ignoresSafeArea={{ regions: "container", edges: "top" }}
           >
             <ZStack
               alignment="topLeading"
@@ -243,7 +243,7 @@ export function HomePage({
                   opacity={activeOrRecorded ? 0.32 : 0.07}
                   monospacedDigit={true}
                   frame={{ height: HERO_HEIGHT * 2 }}
-                  offset={{ x: -6, y: 26 }}
+                  offset={{ x: -6, y: 26 + viewportGeo.safeAreaInsets.top }}
                   allowsHitTesting={false}
                 >
                   {String(day)}
@@ -254,29 +254,12 @@ export function HomePage({
                 spacing={LAYOUT.componentGap}
                 padding={{
                   horizontal: LAYOUT.pageInset,
-                  top: HERO_TOP_PAD,
+                  top: HERO_TOP_PAD + viewportGeo.safeAreaInsets.top,
                   bottom: 28,
                 }}
                 frame={{ width: viewW, alignment: "topLeading" }}
               >
-                <HStack alignment="top" frame={{ height: showCalendar ? HERO_HEIGHT : 44 }}>
-                  <Spacer />
-                  <Button
-                    action={() => {
-                      HapticFeedback.selection()
-                      setShowConfig(!showConfig)
-                    }}
-                    buttonStyle="plain"
-                  >
-                    <ZStack frame={{ width: 44, height: 44 }}>
-                      <Image
-                        systemName="gearshape"
-                        font={19}
-                        foregroundStyle={palette.muted}
-                      />
-                    </ZStack>
-                  </Button>
-                </HStack>
+                <VStack frame={{ height: showCalendar ? HERO_HEIGHT : 44 }} />
 
                 {/* Merged HomeDayWidget (Day Card + Calendar hidden together when showCalendar is false) */}
                 {showCalendar ? (
@@ -285,7 +268,26 @@ export function HomePage({
                     spacing={0}
                     padding={{ horizontal: 20, vertical: 18 }}
                     frame={{ maxWidth: "infinity", alignment: "leading" }}
-                    background={<FrostedSurface palette={palette} radius={28} />}
+                    background={
+                      <ZStack>
+                        {mood ? (
+                          <GeometryReader allowsHitTesting={false}>
+                            {({ size }) => {
+                              // The canvas origin moves with the card. Its collision plane is local y = 0.
+                              const inset = (viewW - size.width) / 2
+                              const sky = viewH * 0.4
+                              return (
+                                <ZStack frame={{ width: viewW, height: sky + viewH }} offset={{ x: -inset, y: -sky }}>
+                                  <YoursWeatherScene key={mood} mood={mood} light={palette.brightness === "light"}
+                                    paused={weatherPaused} ledgeTop={sky} ledgeInset={inset} />
+                                </ZStack>
+                              )
+                            }}
+                          </GeometryReader>
+                        ) : null}
+                        <FrostedSurface palette={palette} radius={28} />
+                      </ZStack>
+                    }
                     onTapGesture={
                       hasRecord
                         ? () => setShowDetail(true)
@@ -557,6 +559,24 @@ export function HomePage({
             </Button>
           ) : null}
             </VStack>
+            <HStack padding={{ top: HERO_TOP_PAD + viewportGeo.safeAreaInsets.top, horizontal: LAYOUT.pageInset }}>
+              <Spacer />
+              <Button
+                action={() => {
+                  HapticFeedback.selection()
+                  setShowConfig(!showConfig)
+                }}
+                buttonStyle="plain"
+              >
+                <ZStack frame={{ width: 44, height: 44 }}>
+                  <Image
+                    systemName="gearshape"
+                    font={19}
+                    foregroundStyle={palette.muted}
+                  />
+                </ZStack>
+              </Button>
+            </HStack>
           </ZStack>
         </ScrollView>
         </ZStack>

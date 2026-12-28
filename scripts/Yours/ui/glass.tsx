@@ -2,6 +2,7 @@ import {
   Button,
   Canvas,
   DragGesture,
+  GeometryReader,
   HStack,
   Image,
   RoundedRectangle,
@@ -72,29 +73,35 @@ export function FrostedSurface({ palette, radius, tint }: {
 
 export function YoursBottomBar({ tabs, selected, onSelect, palette, reduceMotion }: NavigationProps) {
   return (
-    <VStack padding={{ horizontal: 14, bottom: 6 }}>
-      <ZStack background={<FrostedSurface palette={palette} radius={31} />}>
-        <HStack spacing={2} padding={4}>
-          {tabs.map(({ key, title }) => {
-            const active = key === selected
-            const ink = active ? palette.accent : palette.muted
-            return (
-              <Button key={key} buttonStyle="plain" action={() => onSelect(key)}>
-                <VStack spacing={3} frame={{ maxWidth: "infinity", height: 54 }}
-                  foregroundStyle={ink}
-                  background={active ? { color: palette.accent, opacity: 0.15 } : "clear"}
-                  clipShape={{ type: "capsule", style: "continuous" }}
-                  contentShape={{ type: "rect", cornerRadius: 0 }}
-                  animation={reduceMotion ? undefined : { animation: Animation.easeOut(0.16), value: active }}>
-                  <YoursTabIcon tabKey={key} />
-                  <Text font={11} fontWeight="semibold" lineLimit={1} foregroundStyle={ink}>{title}</Text>
-                </VStack>
-              </Button>
-            )
-          })}
-        </HStack>
-      </ZStack>
-    </VStack>
+    <GeometryReader frame={{ maxWidth: "infinity", height: 68 }}>
+      {({ size }) => {
+        const width = Math.max(0, size.width - 28)
+        const itemWidth = Math.max(0, width - 8 - 2 * (tabs.length - 1)) / tabs.length
+        return (
+          <HStack spacing={2} frame={{ width, height: 62 }}
+            background={<FrostedSurface palette={palette} radius={31} />}
+            offset={{ x: 14, y: 0 }}>
+              {tabs.map(({ key, title }) => {
+                const active = key === selected
+                const ink = active ? palette.accent : palette.muted
+                return (
+                  <Button key={key} buttonStyle="plain" action={() => onSelect(key)}>
+                    <VStack spacing={3} frame={{ width: itemWidth, height: 54 }}
+                      foregroundStyle={ink}
+                      background={active ? { color: palette.accent, opacity: 0.15 } : "clear"}
+                      clipShape={{ type: "capsule", style: "continuous" }}
+                      contentShape={{ type: "rect", cornerRadius: 0 }}
+                      animation={reduceMotion ? undefined : { animation: Animation.easeOut(0.16), value: active }}>
+                      <YoursTabIcon tabKey={key} />
+                      <Text font={11} fontWeight="semibold" lineLimit={1} foregroundStyle={ink}>{title}</Text>
+                    </VStack>
+                  </Button>
+                )
+              })}
+          </HStack>
+        )
+      }}
+    </GeometryReader>
   )
 }
 
