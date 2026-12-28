@@ -198,6 +198,13 @@ export interface SaveSetLogInput extends SetLogValues {
   recordMode: RecordMode
 }
 
+type HistoryMeta = Pick<WorkoutSession, "startedAt" | "endedAt" | "note" | "mood">
+export interface HistoryChange {
+  sessionId: number
+  meta?: HistoryMeta
+  logs: WorkoutLog[]
+}
+
 export class LocalTrainingRepository {
   private readonly db: DbExecutor
   private readonly getDeviceId: () => string
@@ -693,6 +700,17 @@ export class LocalTrainingRepository {
     clearDraft: boolean,
     steps: TransactionStep[] = [],
   ): Promise<WorkoutLog> {
+    const syncId = this.appendLogSteps(input, existing, clearDraft, steps)
+    await this.db.transaction(steps)
+    const saved = existing
+      ? await this.db.fetchOne<Row>("SELECT * FROM local_workout_logs WHERE id = ?", [Number(existing.id)])
+      : await this.db.fetchOne<Row>("SELECT * FROM local_workout_logs WHERE sync_id = ?", [syncId])
+    if (!saved) throw new Error("Failed to read back saved log")
+    return mapLog(saved)
+  }
+
+  private appendLogSteps(input: SaveSetLogInput, existing: Row | null, clearDraft: boolean,
+    steps: TransactionStep[], createdAt?: number): string {
     const now = nowUnixSeconds()
     const syncId = existing ? String(existing.sync_id || generateUuid()) : generateUuid()
     const mode = normalizeRecordMode(input.recordMode)
@@ -748,7 +766,7 @@ export class LocalTrainingRepository {
           mode,
           input.note,
           boolToInt(input.noteEdited),
-          now,
+          createdAt ?? now,
         ],
       })
     }
@@ -790,12 +808,31 @@ export class LocalTrainingRepository {
       )
     )
 
-    await this.db.transaction(steps)
-    const saved = existing
-      ? await this.db.fetchOne<Row>("SELECT * FROM local_workout_logs WHERE id = ?", [Number(existing.id)])
-      : await this.db.fetchOne<Row>("SELECT * FROM local_workout_logs WHERE sync_id = ?", [syncId])
-    if (!saved) throw new Error("Failed to read back saved log")
-    return mapLog(saved)
+    return syncId
+  }
+
+  async saveHistory(changes: HistoryChange[]): Promise<void> {
+    const steps: TransactionStep[] = []
+    for (const { sessionId, meta, logs } of changes) {
+      const session = await this.getSession(sessionId)
+      if (session?.endedAt == null) throw new Error("Session missing or still active")
+      if (meta) steps.push(...this.metaSteps(session, meta))
+      if (!logs.length) continue
+      const rows = await this.getLogsForSession(sessionId)
+      let nextAction = rows.reduce((n, row) => Math.max(n, row.actionIndex + 1), session.actionsSnapshot.length)
+      for (const log of logs) {
+        if (log.id > 0) {
+          const old = rows.find(r => r.id === log.id)
+          if (!old || old.syncId !== log.syncId) throw new Error("Workout log changed")
+          this.appendLogSteps(log, { id: old.id, sync_id: old.syncId }, false, steps)
+        } else {
+          const input = { ...log, sessionId, routineId: session.routineId, dayId: session.dayId,
+            actionIndex: nextAction++, setIndex: 1 }
+          this.appendLogSteps(input, null, false, steps, meta?.startedAt ?? session.startedAt)
+        }
+      }
+    }
+    if (steps.length) await this.db.transaction(steps)
   }
 
   async undoSetLog(draft: WorkoutSetDraft): Promise<void> {
@@ -943,12 +980,17 @@ export class LocalTrainingRepository {
   ): Promise<void> {
     const session = await this.getSession(sessionId)
     if (!session) return
+    await this.db.transaction(this.metaSteps(session, patch))
+  }
+
+  private metaSteps(session: WorkoutSession, patch: Partial<HistoryMeta>): TransactionStep[] {
+    const sessionId = session.id
     const now = nowUnixSeconds()
     const startedAt = patch.startedAt ?? session.startedAt
     const endedAt = patch.endedAt !== undefined ? patch.endedAt : session.endedAt
     const note = patch.note !== undefined ? patch.note : session.note
     const moodKey = patch.mood !== undefined ? (patch.mood ?? "") : (session.mood ?? "")
-    await this.db.transaction([
+    return [
       {
         sql: `UPDATE local_workout_sessions
           SET started_at = ?, ended_at = ?, note = ?, mood = ?, sync_status = 'pending', updated_at = ?
@@ -963,7 +1005,7 @@ export class LocalTrainingRepository {
         { syncId: session.syncId, startedAt, endedAt, note, mood: moodKey, updatedAt: now },
         now
       ),
-    ])
+    ]
   }
 
   async deleteSession(sessionId: number): Promise<void> {

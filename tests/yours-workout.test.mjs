@@ -83,6 +83,49 @@ test('last five seconds cannot be cut and an extended rest only buzzes once', ()
   assert.equal(evaluateRestTimer(extended, 46000).snapshot.shouldFireOvertimeHaptic, false)
 })
 
+test("history commits edits and backfill together, preserving dates, IDs and deletion events", async () => {
+  const db = createDb()
+  await migrateLocalTrainingDatabase(db)
+  const repo = new LocalTrainingRepository(db, () => 'test')
+  const routine = await repo.saveRoutine({ name: 'A', totalWeeks: 1, daysPerWeek: 1,
+    days: [{ week: 1, day: 1, name: 'Day', actions: [{ exerciseName: 'Bench', targetSets: 2 }] }] })
+  const [day] = await repo.listDaysForRoutine(routine.id)
+  const s = await repo.startSessionFromDay(routine.id, day.id)
+  const ctrl = new WorkoutSessionController({ repo })
+  ctrl.load(s, [], [])
+  await ctrl.submitSet(0, 2, { weightText: '45', repsText: '8' })
+  const [original] = await repo.getLogsForSession(s.id)
+  const meta = { startedAt: 1700000000, endedAt: 1700000060, note: 'updated', mood: 'good' }
+  const changes = [{ sessionId: s.id, meta, logs: [
+    { ...original, weight: 52.5, actualWeight: 52.5 },
+    { ...original, id: -1, exerciseName: 'Row' },
+  ] }]
+  await assert.rejects(repo.saveHistory(changes), /active/)
+  await repo.finishSession(s.id)
+  const before = await repo.countPendingSyncEvents()
+  await db.execute(`CREATE TRIGGER fail_extra BEFORE INSERT ON local_workout_logs BEGIN SELECT RAISE(ABORT, 'blocked'); END`)
+  await assert.rejects(repo.saveHistory(changes), /blocked/)
+  assert.equal(await repo.countPendingSyncEvents(), before)
+  assert.equal((await repo.getSession(s.id)).startedAt, s.startedAt)
+  assert.deepEqual(await repo.getLogsForSession(s.id), [original])
+  await db.execute('DROP TRIGGER fail_extra')
+  await repo.saveHistory(changes)
+  const logs = await repo.getLogsForSession(s.id)
+  assert.equal(logs.length, 2)
+  const edited = logs.find(log => log.id === original.id)
+  const added = logs.find(log => log.id !== original.id)
+  assert.equal(edited.weight, 52.5)
+  assert.equal(edited.syncId, original.syncId)
+  assert.equal(added.createdAt, meta.startedAt)
+  assert.equal(added.actionIndex, 1)
+  assert.equal(added.exerciseName, 'Row')
+  assert.equal((await repo.getSession(s.id)).note, 'updated')
+  await repo.deleteSession(s.id)
+  assert.equal(await repo.getSession(s.id), null)
+  assert.deepEqual(await repo.getLogsForSession(s.id), [])
+  assert.equal(await repo.countPendingSyncEvents(), before + 6)
+})
+
 test("free clock survives card switches, stops into a draft and submits running time", async () => {
   const adapter = createDb()
   await migrateLocalTrainingDatabase(adapter)

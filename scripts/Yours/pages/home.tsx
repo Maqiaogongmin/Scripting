@@ -24,7 +24,7 @@ import { PageScroll } from "../ui/page-scroll"
 import type { CustomExercise, DailyTrainingRecord, SessionWithLogs, WorkoutMood } from "../data/models"
 import { formatLocalDateKey } from "../data/models"
 import { formatVolume } from "../data/stats"
-import type { LocalTrainingRepository } from "../data/training-repo"
+import type { HistoryChange, LocalTrainingRepository } from "../data/training-repo"
 import { t, uiText, type AppLocale } from "../l10n/index"
 import { YoursGlassCard, YoursHoldButton } from "../ui/glass"
 import { MoodBurstOverlay, useMoodBurstController, YoursMoodPicker } from "../ui/mood-picker"
@@ -744,6 +744,9 @@ function WorkoutRecordDetailView({
   onChanged: () => Promise<void>
 }) {
   const [backfillSessionId, setBackfillSessionId] = useState<number | null>(null)
+  const [pending, setPending] = useState<HistoryChange["logs"]>([])
+  const [failure, setFailure] = useState("")
+  const [lock] = useState(() => ({ busy: false, next: -1 }))
   const [saving, setSaving] = useState(false)
   const [sessionDrafts, setSessionDrafts] = useState<Record<number, SessionEditDraft>>({})
   const [logDrafts, setLogDrafts] = useState<Record<number, LogEditDraft>>({})
@@ -774,9 +777,9 @@ function WorkoutRecordDetailView({
   function getLogDraft(log: SessionWithLogs["logs"][number]): LogEditDraft {
     if (logDrafts[log.id]) return logDrafts[log.id]
     return {
-      weight: String(log.weight),
-      reps: String(log.reps),
-      duration: String(log.durationSeconds),
+      weight: log.hasActualValues && log.actualWeight == null ? "" : String(log.weight),
+      reps: log.hasActualValues && log.actualReps == null ? "" : String(log.reps),
+      duration: log.hasActualValues && log.actualDurationSeconds == null ? "" : String(log.durationSeconds),
       rest: log.restSeconds != null ? String(log.restSeconds) : "",
       note: log.note,
     }
@@ -788,10 +791,15 @@ function WorkoutRecordDetailView({
   }
 
   async function saveAllEdits() {
-    if (saving) return
+    if (lock.busy) return
+    lock.busy = true
     setSaving(true)
+    setFailure("")
     try {
+      const changes: HistoryChange[] = []
       for (const { session, logs } of sessions) {
+        if (session.endedAt == null) continue
+        const change: HistoryChange = { sessionId: session.id, logs: [] }
         const sd = sessionDrafts[session.id]
         if (sd) {
           const nextStart = applyHM(session.startedAt, sd.startH, sd.startM)
@@ -801,39 +809,48 @@ function WorkoutRecordDetailView({
             nextDay.setDate(nextDay.getDate() + 1)
             nextEnd = Math.floor(nextDay.getTime() / 1000)
           }
-          await repo.updateSessionMeta(session.id, {
-            startedAt: nextStart,
-            endedAt: nextEnd,
+          const st = unixToHM(session.startedAt), en = unixToHM(session.endedAt)
+          const changed = st.h !== sd.startH || st.m !== sd.startM || en.h !== sd.endH || en.m !== sd.endM
+          if (![sd.startH, sd.endH, sd.startM, sd.endM].every((v, i) => /^\d{1,2}$/.test(v) && Number(v) < (i < 2 ? 24 : 60))) {
+            throw new Error(uiText(locale, "请检查起止时间", "Check workout times", "時刻を確認してください"))
+          }
+          change.meta = {
+            startedAt: changed ? nextStart : session.startedAt,
+            endedAt: changed ? nextEnd : session.endedAt,
             note: sd.note,
             mood: sd.mood,
-          })
+          }
         }
-        for (const log of logs) {
-          const ld = logDrafts[log.id]
-          if (!ld) continue
-          const w = Math.max(0, parseFloat(ld.weight) || 0)
-          const r = Math.max(0, parseInt(ld.reps, 10) || 0)
-          const d = Math.max(0, parseInt(ld.duration, 10) || 0)
-          const rest = ld.rest.trim() ? Math.max(0, parseInt(ld.rest, 10) || 0) : null
-          await repo.updateSetLog(log.id, {
-            weight: w,
-            reps: r,
-            durationSeconds: d,
-            actualWeight: w,
-            actualReps: log.recordMode === "free" ? null : r,
-            actualDurationSeconds: log.recordMode === "free" ? d : null,
-            restSeconds: rest,
-            rir: log.rir,
-            note: ld.note.trim(),
-            noteEdited: ld.note.trim().length > 0,
-          })
+        for (const log of [...logs, ...pending.filter(l => l.sessionId === session.id)]) {
+          if (log.id > 0 && !logDrafts[log.id]) continue
+          const ld = getLogDraft(log)
+          const number = (text: string, decimal = false) => {
+            const v = text.trim()
+            if (!v) return null
+            if (!(decimal ? /^\d+(\.\d+)?$/ : /^\d+$/).test(v) || Number(v) > Number.MAX_SAFE_INTEGER) {
+              throw new Error(`${log.exerciseName}: ${uiText(locale, "请检查数值", "Invalid number", "数値を確認してください")}`)
+            }
+            return Number(v)
+          }
+          const weight = number(ld.weight, true), reps = number(ld.reps), duration = number(ld.duration)
+          if (log.id < 0 && !reps) throw new Error(`${log.exerciseName}: ${uiText(locale, "请填写次数", "Enter reps", "回数を入力してください")}`)
+          change.logs.push({ ...log, weight: weight ?? 0, reps: reps ?? 0, durationSeconds: duration ?? 0,
+            actualWeight: weight, actualReps: log.recordMode === "free" ? null : reps,
+            actualDurationSeconds: log.recordMode === "free" ? duration : null,
+            restSeconds: number(ld.rest), note: ld.note, noteEdited: log.noteEdited || ld.note !== log.note })
         }
+        if (change.meta || change.logs.length) changes.push(change)
       }
+      await repo.saveHistory(changes)
+      setPending([])
       setSessionDrafts({})
       setLogDrafts({})
       HapticFeedback.lightImpact()
       await onChanged()
+    } catch (err) {
+      setFailure(String(err))
     } finally {
+      lock.busy = false
       setSaving(false)
     }
   }
@@ -849,13 +866,16 @@ function WorkoutRecordDetailView({
         onCancel={() => setBackfillSessionId(null)}
         onPick={async (ex) => {
           if (target) {
-            await repo.saveSetLog({
+            const id = lock.next--
+            setPending(prev => [...prev, {
+              id, syncId: "", remoteId: null, rir: null, hasActualValues: true,
+              syncStatus: "pending", createdAt: target.session.startedAt,
               sessionId: target.session.id,
               routineId: target.session.routineId,
               dayId: target.session.dayId,
               exerciseName: ex.chineseName || ex.englishName,
-              actionIndex: 0,
-              setIndex: target.logs.length + 1,
+              actionIndex: id,
+              setIndex: 1,
               recordMode: "standard",
               weight: 0,
               reps: 0,
@@ -866,8 +886,7 @@ function WorkoutRecordDetailView({
               restSeconds: null,
               note: "",
               noteEdited: false,
-            })
-            await onChanged()
+            }])
           }
           setBackfillSessionId(null)
         }}
@@ -930,8 +949,10 @@ function WorkoutRecordDetailView({
         </Button>
       </HStack>
 
+      {failure ? <Text foregroundStyle={palette.danger}>{failure}</Text> : null}
       <PageScroll palette={palette}>
         <VStack
+          disabled={saving}
           alignment="leading"
           spacing={LAYOUT.componentGap}
           padding={{
@@ -940,7 +961,9 @@ function WorkoutRecordDetailView({
             bottom: 36,
           }}
         >
-          {sessions.map(({ session, logs }) => {
+          {sessions.map(({ session, logs: saved }) => {
+            if (session.endedAt == null) return <Text key={session.id} foregroundStyle={palette.muted}>{uiText(locale, "进行中的训练请返回训练页修改", "Edit ongoing sessions in Workout", "進行中の記録はトレーニング画面で編集してください")}</Text>
+            const logs = [...saved, ...pending.filter(l => l.sessionId === session.id)]
             const sd = getSessionDraft(session)
             const groups: { key: string; name: string; logs: typeof logs }[] = []
             for (const log of logs) {
@@ -1096,11 +1119,7 @@ function WorkoutRecordDetailView({
                         "まだセット記録がありません。種目を選んで追加できます。",
                       )}
                     </Text>
-                    <Button
-                      title={uiText(locale, "选择动作补录", "Pick Exercise to Backfill", "種目を選んで追加")}
-                      action={() => setBackfillSessionId(session.id)}
-                      buttonStyle="borderedProminent"
-                    />
+
                   </VStack>
                 ) : (
                   <VStack alignment="leading" spacing={16} padding={{ top: 4 }} frame={{ maxWidth: "infinity" }}>
@@ -1285,6 +1304,8 @@ function WorkoutRecordDetailView({
                                 <Spacer />
                               </HStack>
 
+                              {log.id < 0 ? <Button title={uiText(locale, "取消补录", "Discard new set", "追加を取り消す")}
+                                action={() => setPending(prev => prev.filter(l => l.id !== log.id))} /> : null}
                               <TextField
                                 title={uiText(locale, "备注", "Note", "メモ")}
                                 prompt={uiText(locale, "备注", "Note", "メモ")}
@@ -1301,13 +1322,27 @@ function WorkoutRecordDetailView({
                   </VStack>
                 )}
 
+                <Button title={uiText(locale, "选择动作补录", "Pick Exercise to Backfill", "種目を選んで追加")}
+                  action={() => setBackfillSessionId(session.id)} buttonStyle="bordered" />
                 <VStack padding={{ top: 10 }} frame={{ maxWidth: "infinity" }}>
                   <YoursHoldButton
                     title={uiText(locale, "按住删除此场次", "Hold to Delete Session", "長押しでこの記録を削除")}
                     locale={locale}
                     onConfirm={async () => {
-                      await repo.deleteSession(session.id)
-                      await onChanged()
+                      if (lock.busy) return
+                      lock.busy = true
+                      setSaving(true)
+                      setFailure("")
+                      try {
+                        await repo.deleteSession(session.id)
+                        setPending(prev => prev.filter(l => l.sessionId !== session.id))
+                        await onChanged()
+                      } catch (err) {
+                        setFailure(String(err))
+                      } finally {
+                        lock.busy = false
+                        setSaving(false)
+                      }
                     }}
                     palette={palette}
                   />
