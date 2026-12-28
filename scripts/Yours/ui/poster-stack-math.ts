@@ -12,25 +12,13 @@ export const POSTER_EXPORT_WIDTH = 1080
 export const POSTER_ZOOM_SCALE = 1.06
 export const POSTER_CARD_MIN_GAP = 10
 
-export type PhotoCrop = { zoom: number; x: number; y: number }
-export const CENTER_CROP: PhotoCrop = { zoom: 1, x: 0, y: 0 }
-
-// Offsets are in poster points, independent of preview and export scale.
-export function photoPlacement(image: { width: number; height: number }, crop: PhotoCrop) {
-  const zoom = Math.min(3, Math.max(1, crop.zoom))
-  const scale = Math.max(POSTER_WIDTH / image.width, POSTER_HEIGHT / image.height) * zoom
-  const width = Math.max(POSTER_WIDTH, image.width * scale)
-  const height = Math.max(POSTER_HEIGHT, image.height * scale)
-  const dx = (width - POSTER_WIDTH) / 2
-  const dy = (height - POSTER_HEIGHT) / 2
-  return { width, height, zoom, x: Math.max(-dx, Math.min(dx, crop.x)), y: Math.max(-dy, Math.min(dy, crop.y)) }
-}
-
-// Scale the offset with the photo to retain the source point under the center.
-export function zoomPhoto(crop: PhotoCrop, delta: number): PhotoCrop {
-  const zoom = Math.min(3, Math.max(1, crop.zoom + delta))
-  const ratio = zoom / crop.zoom
-  return { zoom, x: crop.x * ratio, y: crop.y * ratio }
+// Preview and export use the same centered aspect fill.
+export function photoPlacement(image: { width: number; height: number }) {
+  const scale = Math.max(POSTER_WIDTH / image.width, POSTER_HEIGHT / image.height)
+  return {
+    width: Math.max(POSTER_WIDTH, image.width * scale),
+    height: Math.max(POSTER_HEIGHT, image.height * scale),
+  }
 }
 
 export interface PosterStackSlot {

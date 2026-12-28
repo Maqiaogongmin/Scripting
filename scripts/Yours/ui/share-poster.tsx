@@ -32,10 +32,8 @@ import { formatVolume } from "../data/stats"
 import { t, uiText, type AppLocale } from "../l10n/index"
 import { YoursBrandMark } from "./glass"
 import {
-  CENTER_CROP,
   photoPlacement,
   movePosterCard,
-  zoomPhoto,
   computePosterBaseScale,
   computePosterDragPos,
   POSTER_EXPORT_WIDTH,
@@ -145,7 +143,6 @@ function PosterCanvasContent({
   record,
   visible,
   photoImage,
-  crop,
   anchor,
   onAnchorChange,
   onCardDraggingChange,
@@ -159,7 +156,6 @@ function PosterCanvasContent({
   record: DailyTrainingRecord
   visible: PosterElementSpec[]
   photoImage: UIImage | null
-  crop: typeof CENTER_CROP
   anchor: CardAnchor
   onAnchorChange?: (next: CardAnchor) => void
   onCardDraggingChange?: (dragging: boolean) => void
@@ -171,7 +167,7 @@ function PosterCanvasContent({
 }) {
   const [liveDrag, setLiveDrag] = useState<{ x: number; y: number }>({ x: 0, y: 0 })
   const frame = { width: POSTER_WIDTH, height: POSTER_HEIGHT }
-  const placement = photoImage && kind === "photo" ? photoPlacement(photoImage, crop) : null
+  const placement = photoImage && kind === "photo" ? photoPlacement(photoImage) : null
   const brand = visible.find((el) => el.key === "brand")
   const metrics = visible.filter((el) => el.unit)
   const cardVisible = visible.some((e) => e.key !== "brand")
@@ -210,8 +206,7 @@ function PosterCanvasContent({
         photoImage && placement ? (
           <ZStack frame={frame} clipped={true}>
             <Image image={photoImage} resizable={true}
-              frame={{ width: placement.width, height: placement.height }}
-              offset={{ x: placement.x, y: placement.y }} />
+              frame={placement} />
           </ZStack>
         ) : (
           <ZStack frame={frame} background={palette.bg} onTapGesture={onPickPhoto}>
@@ -487,18 +482,7 @@ export function SharePosterSheet({
   const [savedOk, setSavedOk] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  const [cropping, setCropping] = useState(false)
-  const [crop, setCrop] = useState(CENTER_CROP)
-  const panStart = useRef<typeof CENTER_CROP | null>(null)
   const cardDraggingRef = useRef(false)
-
-  function adjustCrop(next: typeof CENTER_CROP) {
-    if (!photo) return
-    const { zoom, x, y } = photoPlacement(photo, next)
-    setCrop({ zoom, x, y })
-    setSavedOk(false)
-    setStatusText("")
-  }
 
   useEffect(() => {
     cardDraggingRef.current = false
@@ -537,7 +521,6 @@ export function SharePosterSheet({
       if (picked && picked.length > 0) {
         const pickedImage = await picked[0].uiImage()
         if (pickedImage && pickedImage.width > 0 && pickedImage.height > 0) {
-          setCrop(CENTER_CROP)
           setPhoto(pickedImage)
           setSavedOk(false)
           setStatusText("")
@@ -561,7 +544,6 @@ export function SharePosterSheet({
           record={record}
           visible={visible}
           photoImage={photo}
-          crop={crop}
           anchor={anchorByKind[kind] ?? DEFAULT_CARD_ANCHOR}
           palette={palette}
           paused={true}
@@ -621,7 +603,7 @@ export function SharePosterSheet({
     >
       {/* Top Bar matching Flutter _YoursWorkoutSharePosterPage: bare `<` left, white glass `↓ 保存` right */}
       <HStack
-        padding={{ leading: 20, trailing: 64, top: 14, bottom: 8 }}
+        padding={{ leading: 68, trailing: 20, top: 14, bottom: 8 }}
         frame={{ maxWidth: "infinity" }}
       >
         <Button action={onClose} buttonStyle="plain">
@@ -683,22 +665,11 @@ export function SharePosterSheet({
               background="rgba(0,0,0,0.001)"
               gesture={DragGesture({ minDistance: 8 })
                 .onChanged((val) => {
-                  if (cropping) {
-                    const start = panStart.current ?? crop
-                    panStart.current = start
-                    adjustCrop({ zoom: start.zoom, x: start.x + val.translation.width / baseScale,
-                      y: start.y + val.translation.height / baseScale })
-                    return
-                  }
                   if (cardDraggingRef.current) return
                   if (zoomed) setZoomed(false)
                   setDragDx(val.translation.width)
                 })
                 .onEnded((val) => {
-                  if (cropping) {
-                    panStart.current = null
-                    return
-                  }
                   if (cardDraggingRef.current) return
                   const target = resolvePosterDragTarget(
                     frontIndex,
@@ -722,7 +693,6 @@ export function SharePosterSheet({
                 return (
                   <ZStack
                     key={k}
-                    allowsHitTesting={!cropping}
                     offset={{ x: dx * baseScale, y: dy * baseScale }}
                     opacity={slot.opacity}
                     animation={
@@ -758,7 +728,6 @@ export function SharePosterSheet({
                           record={record}
                           visible={posterVisible}
                           photoImage={photo}
-                          crop={crop}
                           anchor={anchorByKind[k] ?? DEFAULT_CARD_ANCHOR}
                           onAnchorChange={
                             isFront
@@ -797,23 +766,7 @@ export function SharePosterSheet({
         padding={{ horizontal: 20, top: 6, bottom: 22 }}
         frame={{ maxWidth: "infinity", minHeight: 76 }}
       >
-        {kind === "photo" && photo ? (
-          <HStack spacing={12} frame={{ height: 38 }}>
-            {cropping ? <Button systemImage="minus.magnifyingglass" title="" disabled={crop.zoom <= 1}
-              action={() => adjustCrop(zoomPhoto(crop, -0.25))} /> : null}
-            {cropping ? <Text font={13} foregroundStyle={palette.fg}>{`${crop.zoom}×`}</Text> : null}
-            {cropping ? <Button systemImage="plus.magnifyingglass" title="" disabled={crop.zoom >= 3}
-              action={() => adjustCrop(zoomPhoto(crop, 0.25))} /> : null}
-            {cropping ? <Button title={uiText(locale, "重置", "Reset", "リセット")} action={() => adjustCrop(CENTER_CROP)} /> : null}
-            <Button title={cropping ? uiText(locale, "完成", "Done", "完了") : uiText(locale, "调整取景", "Adjust crop", "位置を調整")}
-              systemImage={cropping ? "checkmark" : "crop"} action={() => {
-                setZoomed(false)
-                panStart.current = null
-                setCropping(!cropping)
-              }} />
-          </HStack>
-        ) : null}
-        {cropping ? <Text font={12} foregroundStyle={palette.muted}>{uiText(locale, "拖动照片调整位置", "Drag to reposition", "ドラッグで位置を調整")}</Text> : kinds.length > 1 ? (
+        {kinds.length > 1 ? (
           <HStack spacing={6}>
             {kinds.map((k, idx) => {
               const active = idx === frontIndex
@@ -837,7 +790,7 @@ export function SharePosterSheet({
           </Text>
         ) : null}
 
-        {!cropping && hidden.length > 0 ? (
+        {hidden.length > 0 ? (
           <ScrollView axes="horizontal" frame={{ height: 36 }}>
           <HStack spacing={6}>
             {elements

@@ -598,19 +598,19 @@ export class LocalTrainingRepository {
     return rows.map(mapDraft)
   }
 
-  /**
-   * Returns the latest resumable in-progress session that has actual progress
-   * (either logs or drafts). Empty interrupted sessions remain in history without
-   * impersonating an active workout.
-   */
+  // A rolling day allows overnight workouts without reviving old backup rows.
   async findResumableSession(): Promise<SessionWithLogs | null> {
+    const now = nowUnixSeconds()
     const row = await this.db.fetchOne<Row>(
       `SELECT s.* FROM local_workout_sessions s
-       WHERE s.ended_at IS NULL AND (
+       WHERE s.ended_at IS NULL AND s.started_at BETWEEN ? AND ?
+         AND CASE WHEN json_valid(s.actions_snapshot_json) THEN json_array_length(s.actions_snapshot_json) > 0 ELSE 0 END
+         AND (
          EXISTS (SELECT 1 FROM local_workout_logs WHERE session_id = s.id) OR
          EXISTS (SELECT 1 FROM local_workout_set_drafts WHERE session_id = s.id)
        )
-       ORDER BY s.started_at DESC, s.id DESC LIMIT 1`
+       ORDER BY s.started_at DESC, s.id DESC LIMIT 1`,
+      [now - 24 * 60 * 60, now]
     )
     if (!row) return null
     const session = mapSession(row)

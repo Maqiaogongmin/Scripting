@@ -424,6 +424,29 @@ test("completed note saves independently, clearing and retry preserve actual val
   assert.equal(logs[0].noteEdited, true)
 })
 
+test('startup skips stale, future and zero-action workouts without changing history', async () => {
+  const db = createDb()
+  await migrateLocalTrainingDatabase(db)
+  const repo = new LocalTrainingRepository(db, () => 'test')
+  const routine = await repo.saveRoutine({ name: '恢复', days: [{ week: 1, day: 1, name: '测试', actions: [
+    { exerciseName: '卧推', targetSets: 2, recordMode: 'standard' },
+  ] }] })
+  const [day] = await repo.listDaysForRoutine(routine.id)
+  const session = await repo.startSessionFromDay(routine.id, day.id)
+  const ctrl = new WorkoutSessionController({ repo })
+  ctrl.load(session, [], [])
+  await ctrl.submitSet(0, 1, { weightText: '40', repsText: '8' })
+  const now = Math.floor(Date.now() / 1000)
+  for (const hours of [5210, -1, 2]) {
+    await db.execute('UPDATE local_workout_sessions SET started_at = ? WHERE id = ?', [now - hours * 3600, session.id])
+    assert.equal((await repo.findResumableSession())?.session.id, hours === 2 ? session.id : undefined)
+  }
+  await db.execute(`UPDATE local_workout_sessions SET actions_snapshot_json = '[]' WHERE id = ?`, [session.id])
+  assert.equal(await repo.findResumableSession(), null)
+  assert.equal((await repo.getLogsForSession(session.id)).length, 1)
+  assert.equal((await repo.getSession(session.id)).endedAt, null)
+})
+
 test('finish restores pending notes atomically without submitting other drafts or finishing twice', async () => {
   const db = createDb()
   await migrateLocalTrainingDatabase(db)

@@ -876,14 +876,15 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
             onDismiss={() => setProfileSheet(null)}
           />
         ) : null}
-        <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topTrailing" }}>
-        <Button action={() => dismiss()} buttonStyle="plain"
-          accessibilityLabel={uiText(locale, "关闭脚本", "Close script", "スクリプトを閉じる")}
-          frame={{ width: 44, height: 44 }}
-          padding={{ trailing: 8, top: 4 }}
-        >
-          <Image systemName="xmark.circle.fill" font={24} foregroundStyle={palette.muted} />
-        </Button>
+        <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" }}>
+          <Button action={() => dismiss()} buttonStyle="plain"
+            accessibilityLabel={uiText(locale, "关闭脚本", "Close script", "スクリプトを閉じる")}
+            padding={{ leading: 12, top: 4 }}
+          >
+            <Image systemName="xmark" font={17} fontWeight="semibold" foregroundStyle={palette.fg}
+              frame={{ width: 44, height: 44 }}
+              glassEffect={{ glass: UIGlass.regular().interactive(true), shape: { type: "capsule", style: "continuous" } }} />
+          </Button>
         </VStack>
       </ZStack>
   )
