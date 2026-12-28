@@ -15,7 +15,6 @@ import {
   ProgressView,
   Rectangle,
   RoundedRectangle,
-  ScrollView,
   Spacer,
   Text,
   TextField,
@@ -27,6 +26,7 @@ import {
   type Color,
   type VirtualNode,
 } from "scripting"
+import { PageScroll } from "../ui/page-scroll"
 import type { ProfileSummary, VolumeRange } from "../data/models"
 import { resolveLocale, t, type AppLocale, type LocaleSetting } from "../l10n/index"
 import type { ICloudBackupStatus } from "../runtime/scripting-adapters"
@@ -463,7 +463,7 @@ function YoursDataManagementView({
       background={palette.bg}
     >
       <YoursSubPageBar title={t(locale, "dataManagement")} palette={palette} onBack={onBack} />
-      <ScrollView tint={palette.accent} background={palette.bg}>
+      <PageScroll palette={palette}>
         <VStack
           alignment="leading"
           spacing={14}
@@ -741,7 +741,7 @@ function YoursDataManagementView({
             </YoursSurfaceCard>
           )}
         </VStack>
-      </ScrollView>
+      </PageScroll>
     </VStack>
   )
 }
@@ -1095,7 +1095,7 @@ function YoursSkillsView({
       </HStack>
       <Rectangle fill={palette.border} frame={{ maxWidth: "infinity", height: 1 }} />
 
-      <ScrollView tint={palette.accent} background={palette.bg}>
+      <PageScroll palette={palette}>
         <VStack
           alignment="leading"
           spacing={0}
@@ -1343,7 +1343,7 @@ function YoursSkillsView({
             {"AI PLANS AND ANALYZES.\nYOURS RECORDS REALITY."}
           </Text>
         </VStack>
-      </ScrollView>
+      </PageScroll>
     </VStack>
   )
 }
@@ -1500,7 +1500,7 @@ export function ProfilePage({
           palette={palette}
           onBack={() => setSubView("settings")}
         />
-        <ScrollView tint={palette.accent} background={palette.bg}>
+        <PageScroll palette={palette}>
           <VStack
             alignment="leading"
             spacing={0}
@@ -1551,7 +1551,7 @@ export function ProfilePage({
               })}
             </YoursSurfaceCard>
           </VStack>
-        </ScrollView>
+        </PageScroll>
       </VStack>
     )
   }
@@ -1578,7 +1578,7 @@ export function ProfilePage({
           palette={palette}
           onBack={() => setSubView("main")}
         />
-        <ScrollView tint={palette.accent} background={palette.bg}>
+        <PageScroll palette={palette}>
           <VStack
             alignment="leading"
             spacing={0}
@@ -1614,7 +1614,7 @@ export function ProfilePage({
               />
             </YoursSurfaceCard>
           </VStack>
-        </ScrollView>
+        </PageScroll>
       </VStack>
     )
   }
@@ -1629,7 +1629,7 @@ export function ProfilePage({
   const dividerColor = hairlineColor(palette)
 
   return (
-    <ScrollView tint={palette.accent} background={palette.bg}>
+    <PageScroll palette={palette}>
       <VStack
         alignment="leading"
         spacing={0}
@@ -1786,6 +1786,6 @@ export function ProfilePage({
           />
         </YoursSurfaceCard>
       </VStack>
-    </ScrollView>
+    </PageScroll>
   )
 }

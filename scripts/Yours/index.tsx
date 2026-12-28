@@ -718,6 +718,9 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
         {tabs.map(({ key, title }) => (
           <Tab key={key} value={key} label={<Label title={title} icon={<YoursTabIcon tabKey={key} />} />}>
             <ZStack toolbarVisibility={{ visibility: isLandscapeTablet ? "hidden" : "visible", bars: ["tabBar"] }}>
+              <VStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+                background={palette.bg} ignoresSafeArea={{ regions: "container", edges: "all" }}
+                allowsHitTesting={false} />
               {pages[key]}
             </ZStack>
           </Tab>

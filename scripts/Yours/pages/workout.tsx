@@ -14,7 +14,6 @@ import {
   HStack,
   Image,
   RoundedRectangle,
-  ScrollView,
   Spacer,
   Text,
   TextField,
@@ -25,6 +24,7 @@ import {
   useState,
   type Color,
 } from "scripting"
+import { PageScroll } from "../ui/page-scroll"
 import { exerciseLabel } from "../assets/exercise-seed"
 import type { CustomExercise, RecordMode, WorkoutMood } from "../data/models"
 import { normalizeRecordMode, normalizeTargetSetsForRecordMode } from "../data/models"
@@ -542,14 +542,18 @@ export function WorkoutModePage({
             background={palette.bg}
           >
             {/* Layer 1: Localized ambient radial glow + 480pt condensed set numeral */}
-            <YoursGlassBackdrop
-              setNumber={backdropSetNumber}
-              status={activeStatus}
-              statusColor={activeStatusColor}
-              cardCenterY={cardCenterY}
-              parallaxDx={parallaxDx}
-              palette={palette}
-            />
+            <ZStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+              background={palette.bg} ignoresSafeArea={{ regions: "container", edges: "vertical" }}
+              allowsHitTesting={false}>
+              <YoursGlassBackdrop
+                setNumber={backdropSetNumber}
+                status={activeStatus}
+                statusColor={activeStatusColor}
+                cardCenterY={cardCenterY + geo.safeAreaInsets.top}
+                parallaxDx={parallaxDx}
+                palette={palette}
+              />
+            </ZStack>
 
             {/* Layer 2: Full-width Top Bar, Scrubber & Bottom Button; Centered 440pt Card Deck */}
             <VStack
@@ -634,7 +638,7 @@ export function WorkoutModePage({
 
               {/* Active workout or completion summary */}
               {controller.finished ? (
-                <ScrollView tint={palette.accent}>
+                <PageScroll palette={palette}>
                   <HStack frame={{ maxWidth: "infinity" }} padding={{ top: 20, bottom: 32 }}>
                     <Spacer />
                     <VStack
@@ -801,7 +805,7 @@ export function WorkoutModePage({
                     </VStack>
                     <Spacer />
                   </HStack>
-                </ScrollView>
+                </PageScroll>
               ) : (
                 <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
                   {/* Full-width Scrubber */}

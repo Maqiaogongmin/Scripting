@@ -18,7 +18,6 @@ import {
   LazyVGrid,
   Menu,
   RoundedRectangle,
-  ScrollView,
   Spacer,
   Text,
   TextField,
@@ -28,6 +27,7 @@ import {
   useState,
   type Color,
 } from "scripting"
+import { PageScroll } from "../ui/page-scroll"
 import { exerciseLabel } from "../assets/exercise-seed"
 import type {
   CustomExercise,
@@ -431,7 +431,7 @@ export function PlanPage({
 
   return (
     <ZStack frame={{ maxWidth: "infinity", maxHeight: "infinity" }} background={palette.bg}>
-      <ScrollView tint={palette.accent} background={palette.bg}>
+      <PageScroll palette={palette}>
         <VStack
           alignment="leading"
           spacing={0}
@@ -559,7 +559,7 @@ export function PlanPage({
             </VStack>
           )}
         </VStack>
-      </ScrollView>
+      </PageScroll>
 
       {/* Delete confirmation dialog */}
       {pendingDelete ? (
@@ -753,7 +753,7 @@ function PlanDetailView({
           <ZStack frame={{ width: 28, height: 28 }} />
         </HStack>
 
-        <ScrollView tint={palette.accent} background={palette.bg}>
+        <PageScroll palette={palette}>
           <VStack
             alignment="leading"
             spacing={0}
@@ -981,7 +981,7 @@ function PlanDetailView({
               })}
             </VStack>
           </VStack>
-        </ScrollView>
+        </PageScroll>
       </VStack>
 
       {/* Restore archived plan dialog */}
@@ -1155,7 +1155,7 @@ function PlanEditView({
         </Button>
       </HStack>
 
-      <ScrollView tint={palette.accent} background={palette.bg}>
+      <PageScroll palette={palette}>
         <VStack
           alignment="leading"
           spacing={14}
@@ -1384,7 +1384,7 @@ function PlanEditView({
             )
           })}
         </VStack>
-      </ScrollView>
+      </PageScroll>
     </VStack>
   )
 }
@@ -1513,7 +1513,7 @@ function DayEditView({
         </Button>
       </HStack>
 
-      <ScrollView tint={palette.accent} background={palette.bg}>
+      <PageScroll palette={palette}>
         <VStack
           alignment="leading"
           spacing={14}
@@ -1841,7 +1841,7 @@ function DayEditView({
             </VStack>
           )}
         </VStack>
-      </ScrollView>
+      </PageScroll>
     </VStack>
   )
 }

@@ -16,7 +16,6 @@ import {
   Image,
   Rectangle,
   RoundedRectangle,
-  ScrollView,
   Spacer,
   Text,
   TextField,
@@ -27,6 +26,7 @@ import {
   useState,
   type Color,
 } from "scripting"
+import { PageScroll } from "../ui/page-scroll"
 import {
   EXERCISE_BODY_PART_PRESETS,
   EXERCISE_EQUIPMENT_PRESETS,
@@ -181,7 +181,7 @@ export function ExerciseLibraryPage({
   const highlightBg = softAccentBg(palette)
 
   return (
-    <ScrollView tint={palette.accent} background={palette.bg}>
+    <PageScroll palette={palette}>
       <VStack
         alignment="leading"
         spacing={0}
@@ -445,7 +445,7 @@ export function ExerciseLibraryPage({
           </VStack>
         )}
       </VStack>
-    </ScrollView>
+    </PageScroll>
   )
 }
 
@@ -1122,7 +1122,7 @@ export function ExercisePickerView({
           <Spacer />
         </VStack>
       ) : (
-        <ScrollView tint={palette.accent}>
+        <PageScroll palette={palette}>
           <VStack
             alignment="leading"
             spacing={10}
@@ -1222,7 +1222,7 @@ export function ExercisePickerView({
               )
             })}
           </VStack>
-        </ScrollView>
+        </PageScroll>
       )}
     </VStack>
   )

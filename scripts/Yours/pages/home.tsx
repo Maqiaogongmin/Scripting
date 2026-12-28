@@ -20,6 +20,7 @@ import {
   useState,
   useEffect,
 } from "scripting"
+import { PageScroll } from "../ui/page-scroll"
 import type { CustomExercise, DailyTrainingRecord, SessionWithLogs, WorkoutMood } from "../data/models"
 import { formatLocalDateKey } from "../data/models"
 import { formatVolume } from "../data/stats"
@@ -905,7 +906,7 @@ function WorkoutRecordDetailView({
         </Button>
       </HStack>
 
-      <ScrollView tint={palette.accent} background={palette.bg}>
+      <PageScroll palette={palette}>
         <VStack
           alignment="leading"
           spacing={LAYOUT.componentGap}
@@ -1291,7 +1292,7 @@ function WorkoutRecordDetailView({
             )
           })}
         </VStack>
-      </ScrollView>
+      </PageScroll>
       </VStack>
       <MoodBurstOverlay controller={burst} />
     </ZStack>
