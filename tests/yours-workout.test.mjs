@@ -387,6 +387,43 @@ test("replacement rolls back, rejects double taps and remaps rest without leakin
   assert.deepEqual(ctrl.flatSets[ctrl.restTimer.targetFlat], { exerciseIndex: 1, setIndex: 2 })
 })
 
+test("completed note saves independently, clearing and retry preserve actual values and rest", async () => {
+  const db = createDb()
+  await migrateLocalTrainingDatabase(db)
+  const repo = new LocalTrainingRepository(db, () => 'test')
+  const routine = await repo.saveRoutine({ name: '备注', days: [{ week: 1, day: 1, name: '测试', actions: [
+    { exerciseName: '卧推', targetSets: 2, recordMode: 'standard', targetWeight: 40 },
+  ] }] })
+  const [day] = await repo.listDaysForRoutine(routine.id)
+  const session = await repo.startSessionFromDay(routine.id, day.id)
+  const ctrl = new WorkoutSessionController({ repo })
+  ctrl.load(session, [], [])
+  await ctrl.submitSet(0, 1, { weightText: '52.5', repsText: '8', restText: '90' })
+  const rest = ctrl.restTimer
+  await ctrl.updateDraft(0, 1, { weightText: '62.' })
+  const type = noteText => ctrl.updateDraft(0, 1, { noteText, noteEdited: true })
+  await Promise.all([type('慢'), type('慢下放'), ctrl.saveNote(0, 1)])
+  const [log] = await repo.getLogsForSession(session.id)
+  assert.equal(log.note, '慢下放')
+  assert.equal(log.actualWeight, 52.5)
+  assert.equal(log.actualReps, 8)
+  assert.equal((await repo.getDraftsForSession(session.id))[0].weightText, '62.')
+  await type('')
+  await db.execute(`CREATE TRIGGER fail_note BEFORE UPDATE OF note ON local_workout_logs BEGIN SELECT RAISE(ABORT, 'blocked'); END`)
+  assert.equal(await ctrl.saveNote(0, 1), false)
+  assert.equal(ctrl.logs[0].note, '慢下放')
+  assert.equal(ctrl.resolveInputs(0, 1).noteText, '')
+  await db.execute('DROP TRIGGER fail_note')
+  assert.equal(await ctrl.saveNote(0, 1), true)
+  assert.equal(ctrl.restTimer, rest)
+  await ctrl.finishWorkout()
+  const logs = await repo.getLogsForSession(session.id)
+  assert.equal(logs.length, 1)
+  assert.equal(logs[0].id, log.id)
+  assert.equal(logs[0].note, '')
+  assert.equal(logs[0].noteEdited, true)
+})
+
 test("mid-workout replacement isolates targeted action block and clears stale drafts", async () => {
   const adapter = createDb()
   await migrateLocalTrainingDatabase(adapter)

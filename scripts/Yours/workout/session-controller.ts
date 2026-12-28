@@ -308,6 +308,33 @@ export class WorkoutSessionController {
    * Writes raw input text to the set draft cache and persists it to SQLite.
    * Both direct typing and stepper +/- buttons go through this single writer.
    */
+  private noteWrites = Promise.resolve()
+
+  async saveNote(actionIndex: number, setIndex: number): Promise<boolean> {
+    if (!this.isActive || this.saving) return false
+    this.saving = true
+    this.lastError = null
+    this.emit()
+    try {
+      await this.noteWrites
+      const draft = this.drafts.get(draftKey(actionIndex, setIndex))
+      if (!draft) return true
+      const log = this.getSavedLog(actionIndex, setIndex)
+      if (log && (draft.noteText !== log.note || draft.noteEdited !== log.noteEdited)) {
+        await this.repo.saveCompletedNote(log, draft)
+      } else {
+        await this.repo.upsertSetDraft(draft)
+      }
+      return true
+    } catch (err) {
+      this.lastError = err instanceof Error ? err.message : String(err)
+      return false
+    } finally {
+      this.saving = false
+      this.emit()
+    }
+  }
+
   async updateDraft(
     actionIndex: number,
     setIndex: number,
@@ -330,7 +357,18 @@ export class WorkoutSessionController {
     if (patch.durationText !== undefined) this.freeStarts.delete(draftKey(actionIndex, setIndex))
     this.drafts.set(draftKey(actionIndex, setIndex), next)
     this.emit()
-    await this.repo.upsertSetDraft(next)
+    if (patch.noteText === undefined) {
+      await this.repo.upsertSetDraft(next)
+      return
+    }
+    // Persist only the latest pending edit, in order, before the sheet closes.
+    this.noteWrites = this.noteWrites.then(async () => {
+      if (this.drafts.get(draftKey(actionIndex, setIndex)) === next) await this.repo.upsertSetDraft(next)
+    }).catch(err => {
+      this.lastError = err instanceof Error ? err.message : String(err)
+      this.emit()
+    })
+    await this.noteWrites
   }
 
   /**

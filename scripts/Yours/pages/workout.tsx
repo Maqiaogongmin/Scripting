@@ -312,6 +312,13 @@ export function WorkoutModePage({
   const planTitle = controller.session.dayNameSnapshot || t(locale, "homeInProgress")
   const hasCompletedSets = controller.logs.length > 0
 
+  async function closeNote() {
+    if (currentCard && await controller.saveNote(currentCard.exerciseIndex, currentCard.setIndex)) {
+      setActiveSheet(null)
+    }
+    setTick(n => n + 1)
+  }
+
   async function handleSubmit() {
     if (!currentCard || successFlash) return
     const res = await controller.submitSet(currentCard.exerciseIndex, currentCard.setIndex)
@@ -1066,8 +1073,9 @@ export function WorkoutModePage({
               <SheetShell
                 title={t(locale, "workoutEditNote")}
                 palette={palette}
-                onClose={() => setActiveSheet(null)}
+                onClose={closeNote}
               >
+                {controller.lastError ? <Text font={13} foregroundStyle={palette.danger}>{controller.lastError}</Text> : null}
                 <TextField
                   title={t(locale, "workoutNote")}
                   prompt={t(locale, "planNoteHint")}
@@ -1076,7 +1084,7 @@ export function WorkoutModePage({
                     void controller.updateDraft(
                       currentCard.exerciseIndex,
                       currentCard.setIndex,
-                      { noteText, noteEdited: noteText.trim().length > 0 },
+                      { noteText, noteEdited: true },
                     )
                     setTick((n) => n + 1)
                   }}
@@ -1098,9 +1106,9 @@ export function WorkoutModePage({
                 <YoursWorkoutPrimaryButton
                   label={t(locale, "commonDone")}
                   tone="accent"
-                  enabled={true}
+                  enabled={!controller.saving}
                   palette={palette}
-                  onPressed={() => setActiveSheet(null)}
+                  onPressed={closeNote}
                 />
               </SheetShell>
             ) : null}

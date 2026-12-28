@@ -685,6 +685,26 @@ export class LocalTrainingRepository {
     return this.writeSetLog(input, existing, true, steps)
   }
 
+  async saveCompletedNote(log: WorkoutLog, draft: WorkoutSetDraft): Promise<void> {
+    const now = nowUnixSeconds()
+    const syncId = log.syncId || generateUuid()
+    await this.db.transaction([
+      this.draftStep(draft),
+      {
+        sql: `UPDATE local_workout_logs SET note = ?, note_edited = 1, sync_id = ?, sync_status = 'pending'
+              WHERE id = ? AND session_id = ?`,
+        args: [draft.noteText, syncId, log.id, draft.sessionId],
+      },
+      {
+        sql: "UPDATE local_workout_sessions SET updated_at = ?, sync_status = 'pending' WHERE id = ?",
+        args: [now, draft.sessionId],
+      },
+      this.queueStep("workout_log", `SELECT ${Number(log.id)}`, syncId, "upsert",
+        { ...log, syncId, note: draft.noteText, noteEdited: true, updatedAt: now }, now),
+    ])
+    Object.assign(log, { syncId, note: draft.noteText, noteEdited: true })
+  }
+
   async updateSetLog(logId: number, values: SetLogValues): Promise<WorkoutLog> {
     const existing = await this.db.fetchOne<Row>(
       "SELECT * FROM local_workout_logs WHERE id = ?",
