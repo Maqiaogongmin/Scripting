@@ -424,6 +424,38 @@ test("completed note saves independently, clearing and retry preserve actual val
   assert.equal(logs[0].noteEdited, true)
 })
 
+test('finish restores pending notes atomically without submitting other drafts or finishing twice', async () => {
+  const db = createDb()
+  await migrateLocalTrainingDatabase(db)
+  const repo = new LocalTrainingRepository(db, () => 'test')
+  const routine = await repo.saveRoutine({ name: '恢复', days: [{ week: 1, day: 1, name: '测试', actions: [
+    { exerciseName: '卧推', targetSets: 2, recordMode: 'standard' },
+  ] }] })
+  const [day] = await repo.listDaysForRoutine(routine.id)
+  const session = await repo.startSessionFromDay(routine.id, day.id)
+  const ctrl = new WorkoutSessionController({ repo })
+  ctrl.load(session, [], [])
+  await ctrl.submitSet(0, 1, { weightText: '52.5', repsText: '8', noteText: '旧' })
+  await ctrl.updateDraft(0, 1, { noteText: '新', noteEdited: true, weightText: '62.' })
+  await ctrl.updateDraft(0, 2, { noteText: '未完成', noteEdited: true })
+  const restored = new WorkoutSessionController({ repo })
+  const logs = () => repo.getLogsForSession(session.id)
+  restored.load(session, await logs(), await repo.getDraftsForSession(session.id))
+  await db.execute(`CREATE TRIGGER fail_finish BEFORE UPDATE OF ended_at ON local_workout_sessions BEGIN SELECT RAISE(ABORT, 'blocked'); END`)
+  await assert.rejects(restored.finishWorkout(), /blocked/)
+  assert.equal((await logs())[0].note, '旧')
+  assert.equal(restored.logs[0].note, '旧')
+  assert.equal(restored.saving, false)
+  await db.execute('DROP TRIGGER fail_finish')
+  await Promise.all([restored.finishWorkout({ note: '首次' }), restored.finishWorkout({ note: '重复' })])
+  const saved = await logs()
+  assert.equal(saved.length, 1)
+  assert.equal(saved[0].note, '新')
+  assert.equal(saved[0].actualWeight, 52.5)
+  assert.equal(restored.logs[0].note, '新')
+  assert.equal((await repo.getSession(session.id)).note, '首次')
+})
+
 test("mid-workout replacement isolates targeted action block and clears stale drafts", async () => {
   const adapter = createDb()
   await migrateLocalTrainingDatabase(adapter)

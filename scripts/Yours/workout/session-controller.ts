@@ -304,10 +304,6 @@ export class WorkoutSessionController {
     }
   }
 
-  /**
-   * Writes raw input text to the set draft cache and persists it to SQLite.
-   * Both direct typing and stepper +/- buttons go through this single writer.
-   */
   private noteWrites = Promise.resolve()
 
   async saveNote(actionIndex: number, setIndex: number): Promise<boolean> {
@@ -335,6 +331,7 @@ export class WorkoutSessionController {
     }
   }
 
+  /** Persist raw input from typing and steppers without normalizing partial numbers. */
   async updateDraft(
     actionIndex: number,
     setIndex: number,
@@ -663,23 +660,33 @@ export class WorkoutSessionController {
     return true
   }
 
-  async finishWorkout(options: { note?: string; mood?: WorkoutMood | null } = {}): Promise<void> {
-    if (!this.session) return
-    const endedAt = Math.floor(this.nowMs() / 1000)
-    await this.repo.finishSession(this.session.id, {
-      endedAt,
-      note: options.note,
-      mood: options.mood,
-    })
-    this.session = {
-      ...this.session,
-      endedAt,
-      note: options.note !== undefined ? options.note : this.session.note,
-      mood: options.mood !== undefined ? options.mood : this.session.mood,
-    }
-    this.restTimer = createIdleRestTimer()
-    this.finished = true
+  async finishWorkout(options: { note?: string; mood?: WorkoutMood | null } = {}): Promise<boolean> {
+    const session = this.session
+    if (!session || !this.isActive || this.saving) return false
+    this.saving = true
     this.emit()
+    try {
+      await this.noteWrites
+      const notes: { log: WorkoutLog; draft: WorkoutSetDraft }[] = []
+      for (const draft of this.drafts.values()) {
+        if (!draft.noteEdited || draft.sessionId !== session.id) continue
+        const log = this.getSavedLog(draft.actionIndex, draft.setIndex)
+        if (log && (!log.noteEdited || draft.noteText !== log.note)) notes.push({ log, draft })
+      }
+      const endedAt = Math.floor(this.nowMs() / 1000)
+      await this.repo.finishSession(session.id, { ...options, endedAt }, notes)
+      this.session = {
+        ...session, endedAt,
+        note: options.note ?? session.note,
+        mood: options.mood !== undefined ? options.mood : session.mood,
+      }
+      this.restTimer = createIdleRestTimer()
+      this.finished = true
+      return true
+    } finally {
+      this.saving = false
+      this.emit()
+    }
   }
 
   get elapsedSeconds(): number {

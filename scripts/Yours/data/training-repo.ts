@@ -685,10 +685,9 @@ export class LocalTrainingRepository {
     return this.writeSetLog(input, existing, true, steps)
   }
 
-  async saveCompletedNote(log: WorkoutLog, draft: WorkoutSetDraft): Promise<void> {
-    const now = nowUnixSeconds()
+  private completedNoteSteps(log: WorkoutLog, draft: WorkoutSetDraft, now: number) {
     const syncId = log.syncId || generateUuid()
-    await this.db.transaction([
+    const steps: TransactionStep[] = [
       this.draftStep(draft),
       {
         sql: `UPDATE local_workout_logs SET note = ?, note_edited = 1, sync_id = ?, sync_status = 'pending'
@@ -701,8 +700,14 @@ export class LocalTrainingRepository {
       },
       this.queueStep("workout_log", `SELECT ${Number(log.id)}`, syncId, "upsert",
         { ...log, syncId, note: draft.noteText, noteEdited: true, updatedAt: now }, now),
-    ])
-    Object.assign(log, { syncId, note: draft.noteText, noteEdited: true })
+    ]
+    return { steps, apply: () => Object.assign(log, { syncId, note: draft.noteText, noteEdited: true }) }
+  }
+
+  async saveCompletedNote(log: WorkoutLog, draft: WorkoutSetDraft): Promise<void> {
+    const change = this.completedNoteSteps(log, draft, nowUnixSeconds())
+    await this.db.transaction(change.steps)
+    change.apply()
   }
 
   async updateSetLog(logId: number, values: SetLogValues): Promise<WorkoutLog> {
@@ -963,7 +968,8 @@ export class LocalTrainingRepository {
 
   async finishSession(
     sessionId: number,
-    options: { endedAt?: number; note?: string; mood?: WorkoutMood | null } = {}
+    options: { endedAt?: number; note?: string; mood?: WorkoutMood | null } = {},
+    notes: { log: WorkoutLog; draft: WorkoutSetDraft }[] = []
   ): Promise<void> {
     const session = await this.getSession(sessionId)
     if (!session) return
@@ -971,7 +977,9 @@ export class LocalTrainingRepository {
     const endedAt = options.endedAt ?? now
     const note = options.note !== undefined ? options.note : session.note
     const moodKey = options.mood !== undefined ? (options.mood ?? "") : (session.mood ?? "")
+    const changes = notes.map(({ log, draft }) => this.completedNoteSteps(log, draft, now))
     await this.db.transaction([
+      ...changes.flatMap(change => change.steps),
       {
         sql: `UPDATE local_workout_sessions
           SET ended_at = ?, note = ?, mood = ?, sync_status = 'pending', updated_at = ?
@@ -987,6 +995,7 @@ export class LocalTrainingRepository {
         now
       ),
     ])
+    for (const change of changes) change.apply()
   }
 
   async updateSessionMeta(

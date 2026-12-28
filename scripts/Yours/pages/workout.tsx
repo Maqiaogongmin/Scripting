@@ -350,8 +350,8 @@ export function WorkoutModePage({
     setFinishing(true)
     setFinishError(null)
     try {
-      await controller.finishWorkout({ note: finishNote.trim(), mood: finishMood })
-      await onFinished({ openPoster })
+      const saved = await controller.finishWorkout({ note: finishNote.trim(), mood: finishMood })
+      if (saved) await onFinished({ openPoster })
     } catch (err) {
       setFinishError(err instanceof Error ? err.message : String(err))
     } finally {
