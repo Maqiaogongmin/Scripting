@@ -267,10 +267,6 @@ export async function createBackupZip(options: CreateBackupOptions): Promise<Cre
   }
 }
 
-/**
- * Stages a verified backup ZIP for replacement on next script startup BEFORE
- * SQLite connections are opened (since Scripting has no db.close()).
- */
 // Device-local pointer, deliberately excluded from exported preferences.
 const ACTIVE_FOLDER = "local.yours.activeFolder"
 
@@ -284,11 +280,12 @@ export async function restoreLive(
   verify: (dir: string) => Promise<void>,
 ) {
   // Never replace files underneath an open SQLite handle.
-  const folder = `restore-${Date.now()}`
+  let stamp = Date.now()
+  while (await fs.exists(joinPath(root, `restore-${stamp}`))) stamp++
+  const folder = `restore-${stamp}`
   const dir = joinPath(root, folder)
-  if (await fs.exists(dir)) throw new Error("Restore directory already exists")
   await fs.mkdir(dir)
-  const staged = await stageRestoreBackup(fs, dir, temp, zip)
+  const staged = await stageRestoreBackup(fs, dir, dir, zip)
   if (!staged.staged) throw new Error(staged.errors.join("; "))
   const prefs = new Map<string, unknown>()
   const result = await applyStagedRestoreIfPending(fs, dir, temp, {

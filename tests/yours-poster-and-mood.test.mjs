@@ -12,12 +12,27 @@ import {
   spawnThrowBurst,
 } from "../scripts/Yours/ui/mood-burst-engine.ts"
 import {
+  photoPlacement,
   clampPosterCardAnchor,
   computePosterBaseScale,
   computePosterDragPos,
   posterStackSlotAt,
   resolvePosterDragTarget,
 } from "../scripts/Yours/ui/poster-stack-math.ts"
+
+test("photo crop fills the poster at every edge and clamps zoom", () => {
+  for (const [width, height] of [[1600, 900], [900, 2000], [340, 544]]) {
+    for (const zoom of [0.5, 1, 1.75, 4]) {
+      for (const delta of [-10000, 10000]) {
+        const p = photoPlacement({ width, height }, { zoom, x: delta, y: delta })
+        assert.equal(p.zoom, Math.max(1, Math.min(3, zoom)))
+        assert.equal(p.x, Math.sign(delta) * (p.width - 340) / 2)
+        assert.equal(p.y, Math.sign(delta) * (p.height - 544) / 2)
+        assert.ok(Math.abs(p.width / p.height - width / height) < 1e-9)
+      }
+    }
+  }
+})
 
 test("mood-burst-engine matches Flutter yours_mood_picker.dart curve & particle physics", () => {
   assert.equal(evalThrowCurve(0), 0)

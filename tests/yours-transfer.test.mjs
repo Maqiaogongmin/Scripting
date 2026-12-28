@@ -163,7 +163,8 @@ function createMemFs() {
   }
 }
 
-test("live restore activates only readable databases and preserves the open files", async () => {
+test("live restore activates only readable databases and preserves the open files", async (t) => {
+  t.mock.method(Date, 'now', () => 1700000000000)
   const fs = createMemFs()
   const store = createMemoryStore()
   await fs.writeBytes('/data/local_training.sqlite', new Uint8Array([1]))
@@ -181,7 +182,11 @@ test("live restore activates only readable databases and preserves the open file
   await restore(async dir => {
     assert.equal((await fs.readBytes(`${dir}/local_training.sqlite`))[0], 1)
   })
-  assert.notEqual(activeDataDir('/data', store), '/data')
+  const first = activeDataDir('/data', store)
+  assert.notEqual(first, '/data')
+  await restore(async dir => assert.notEqual(dir, first))
+  assert.notEqual(activeDataDir('/data', store), first)
+  assert.equal((await fs.readBytes(`${first}/local_training.sqlite`))[0], 1)
   assert.equal((await fs.readBytes('/data/local_training.sqlite'))[0], 3)
 })
 
