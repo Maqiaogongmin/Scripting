@@ -748,12 +748,18 @@ export class LocalTrainingRepository {
         ],
       })
     } else {
+      // Two windows can both read an empty slot before either transaction.
+      // Recheck inside BEGIN IMMEDIATE. A lost insert has no sync ID row,
+      // so the queue's NOT NULL entity_id rolls back the entire operation.
+      const guard = clearDraft ? ` WHERE NOT EXISTS (
+        SELECT 1 FROM local_workout_logs WHERE session_id = ? AND action_index = ? AND set_index = ?
+      ) AND EXISTS (SELECT 1 FROM local_workout_sessions WHERE id = ? AND ended_at IS NULL)` : ""
       steps.push({
         sql: `INSERT INTO local_workout_logs
           (sync_id, session_id, routine_id, day_id, exercise_name, action_index, set_index,
            weight, reps, rir, duration_seconds, actual_weight, actual_reps, actual_duration_seconds,
            rest_seconds, has_actual_values, record_mode, note, note_edited, sync_status, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'pending', ?)`,
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'pending', ?${guard}`,
         args: [
           syncId,
           input.sessionId,
@@ -774,6 +780,7 @@ export class LocalTrainingRepository {
           input.note,
           boolToInt(input.noteEdited),
           createdAt ?? now,
+          ...(clearDraft ? [input.sessionId, input.actionIndex, input.setIndex, input.sessionId] : []),
         ],
       })
     }

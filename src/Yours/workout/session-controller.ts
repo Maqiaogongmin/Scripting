@@ -18,6 +18,7 @@ import {
   nextPendingAfter,
   resolveExpectedFlat,
 } from "./deck"
+import { validRest, type WorkoutPoint } from "./resume"
 import type { RestTimerState } from "./rest-timer"
 import {
   adjustRestTimer,
@@ -108,7 +109,7 @@ export class WorkoutSessionController {
     this.onChange?.()
   }
 
-  load(session: WorkoutSession, logs: WorkoutLog[], drafts: WorkoutSetDraft[]): void {
+  load(session: WorkoutSession, logs: WorkoutLog[], drafts: WorkoutSetDraft[], point?: WorkoutPoint): void {
     this.session = session
     this.actions = session.actionsSnapshot.map((a) => ({ ...a }))
     this.logs = [...logs]
@@ -138,6 +139,19 @@ export class WorkoutSessionController {
       const ref = this.flatSets[next]
       this.exerciseIndex = ref.exerciseIndex
       this.setIndex = ref.setIndex
+      if (point) {
+        const rest = validRest(this, point.rest, this.nowMs())
+        if (rest) this.restTimer = rest
+        const expected = rest?.targetFlat ?? point.expected
+        if (expected != null && Number.isInteger(expected) && this.flatSets[expected] && !this.isSetDoneAt(expected)) {
+          this.expectedFlatState = expected
+        }
+        const viewed = Number.isInteger(point.viewed) && this.flatSets[point.viewed]
+        if (viewed) {
+          this.exerciseIndex = viewed.exerciseIndex
+          this.setIndex = viewed.setIndex
+        }
+      }
     }
     this.emit()
   }
@@ -280,7 +294,11 @@ export class WorkoutSessionController {
     return true
   }
 
-  private noteWrites = Promise.resolve()
+  private draftWrites = Promise.resolve()
+
+  async flushDrafts() {
+    await this.draftWrites
+  }
 
   async saveNote(actionIndex: number, setIndex: number): Promise<boolean> {
     if (!this.isActive || this.saving) return false
@@ -288,7 +306,7 @@ export class WorkoutSessionController {
     this.lastError = null
     this.emit()
     try {
-      await this.noteWrites
+      await this.flushDrafts()
       const draft = this.drafts.get(draftKey(actionIndex, setIndex))
       if (!draft) return true
       const log = this.getSavedLog(actionIndex, setIndex)
@@ -313,7 +331,7 @@ export class WorkoutSessionController {
     setIndex: number,
     patch: Partial<SetInputValues>
   ): Promise<void> {
-    if (!this.session) return
+    if (!this.session || !this.isActive || this.saving) return
     const current = this.resolveInputs(actionIndex, setIndex)
     const next: WorkoutSetDraft = {
       sessionId: this.session.id,
@@ -329,18 +347,14 @@ export class WorkoutSessionController {
     }
     this.drafts.set(draftKey(actionIndex, setIndex), next)
     this.emit()
-    if (patch.noteText === undefined) {
-      await this.repo.upsertSetDraft(next)
-      return
-    }
-    // Persist only the latest pending edit, in order, before the sheet closes.
-    this.noteWrites = this.noteWrites.then(async () => {
+    // A delayed keystroke must not recreate a draft after submit or undo.
+    this.draftWrites = this.draftWrites.then(async () => {
       if (this.drafts.get(draftKey(actionIndex, setIndex)) === next) await this.repo.upsertSetDraft(next)
     }).catch(err => {
       this.lastError = err instanceof Error ? err.message : String(err)
       this.emit()
     })
-    await this.noteWrites
+    await this.flushDrafts()
   }
 
   /**
@@ -382,6 +396,7 @@ export class WorkoutSessionController {
     this.emit()
 
     try {
+      await this.flushDrafts()
       const timer = this.restTimer
       const source = !isUpdate && timer.active && timer.adjusted
         ? this.logs.find((log) => log.id === timer.sourceLogId)
@@ -460,6 +475,7 @@ export class WorkoutSessionController {
     this.lastError = null
     this.emit()
     try {
+      await this.flushDrafts()
       await this.repo.undoSetLog(draft)
       this.drafts.set(draftKey(actionIndex, setIndex), draft)
       this.logs = this.logs.filter(l => l.id !== log.id)
@@ -585,6 +601,7 @@ export class WorkoutSessionController {
     this.lastError = null
     this.emit()
     try {
+      await this.flushDrafts()
       await this.repo.updateSessionActionsSnapshot(session.id, updatedActions, actionIndex)
     } catch (err) {
       this.lastError = err instanceof Error ? err.message : String(err)
@@ -626,7 +643,7 @@ export class WorkoutSessionController {
     this.saving = true
     this.emit()
     try {
-      await this.noteWrites
+      await this.flushDrafts()
       const notes: { log: WorkoutLog; draft: WorkoutSetDraft }[] = []
       for (const draft of this.drafts.values()) {
         if (!draft.noteEdited || draft.sessionId !== session.id) continue

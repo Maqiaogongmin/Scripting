@@ -18,6 +18,7 @@ import {
   Spacer,
   Text,
   TextField,
+  Toggle,
   VStack,
   ZStack,
   useEffect,
@@ -1196,6 +1197,9 @@ function AppearanceSegmentedControl({
 
 export function ProfilePage({
   onExit,
+  alerts,
+  alertFailed,
+  onAlerts,
   summary,
   volumeRange,
   onChangeVolumeRange,
@@ -1210,6 +1214,9 @@ export function ProfilePage({
   onOpenSheet,
 }: {
   onExit: () => void
+  alerts: boolean
+  alertFailed: boolean
+  onAlerts: (enabled: boolean) => void
   summary: ProfileSummary
   volumeRange: VolumeRange
   onChangeVolumeRange: (range: VolumeRange) => void
@@ -1381,7 +1388,23 @@ export function ProfilePage({
                 palette={palette}
                 onTap={() => setSubView("language")}
               />
+              <Rectangle fill={dividerColor} frame={{ maxWidth: "infinity", height: 1 }} />
+              <YoursProfileRow
+                icon="bell"
+                title={uiText(locale, "休息结束提醒", "Rest reminders", "休憩終了の通知")}
+                showChevron={false}
+                trailing={<Toggle title="" accessibilityLabel={uiText(locale, "休息结束提醒", "Rest reminders", "休憩終了の通知")}
+                  value={alerts} onChanged={onAlerts} />}
+                palette={palette}
+              />
             </YoursSurfaceCard>
+            {alerts ? (
+              <Text font={13} foregroundStyle={alertFailed ? palette.danger : palette.muted} padding={{ top: 10, horizontal: 12 }}>
+                {alertFailed
+                  ? uiText(locale, "提醒预约失败，请检查 Scripting 的通知权限。", "Reminder unavailable. Check Scripting’s notification permissions.", "通知を予約できません。Scriptingの通知設定をご確認ください。")
+                  : uiText(locale, "通知会显示下一组动作和组号。轻点通知继续训练。", "Notifications show the next exercise and set. Tap to resume.", "次の種目とセット数を通知します。タップして再開できます。")}
+              </Text>
+            ) : null}
           </VStack>
         </PageScroll>
       </VStack>

@@ -33,7 +33,7 @@ import { normalizeRecordMode, normalizeTargetSetsForRecordMode } from "../data/m
 import { formatDuration } from "../data/stats"
 import { t, uiText, type AppLocale } from "../l10n/index"
 import { FrostedSurface, YoursGlassTabs } from "../ui/glass"
-import { sheenStart } from "../workout/rest-timer"
+import { formatRestCountdown, sheenStart } from "../workout/rest-timer"
 import { MoodBurstOverlay, useMoodBurstController, YoursMoodPicker } from "../ui/mood-picker"
 import { LAYOUT, type YoursPalette } from "../ui/theme"
 import {
@@ -142,7 +142,10 @@ function SheetShell({
 
 function ElapsedClock({ controller, palette }: { controller: WorkoutSessionController; palette: YoursPalette }) {
   useClock(!controller.finished)
+  const rest = controller.restTimer
+  const over = rest.active && Date.now() >= rest.deadlineMs ? Math.floor((Date.now() - rest.deadlineMs) / 1000) : 0
   return (
+    <VStack alignment="trailing" spacing={0}>
     <Text
       font={15}
       fontWeight="semibold"
@@ -152,6 +155,10 @@ function ElapsedClock({ controller, palette }: { controller: WorkoutSessionContr
     >
       {formatDuration(controller.elapsedSeconds)}
     </Text>
+    {over > 0 ? <Text font={11} monospacedDigit={true} foregroundStyle={palette.success}>
+      {formatRestCountdown(-over)}
+    </Text> : null}
+    </VStack>
   )
 }
 
@@ -161,6 +168,8 @@ export function WorkoutModePage({
   locale,
   palette,
   reduceMotion,
+  paused,
+  onHide,
   onMinimize,
   onFinished,
 }: {
@@ -169,6 +178,8 @@ export function WorkoutModePage({
   locale: AppLocale
   palette: YoursPalette
   reduceMotion: boolean
+  paused: boolean
+  onHide?: () => Promise<void>
   onMinimize: () => void
   onFinished: (options?: { openPoster?: boolean }) => Promise<void>
 }) {
@@ -182,7 +193,7 @@ export function WorkoutModePage({
   const [finishError, setFinishError] = useState<string | null>(null)
   const burst = useMoodBurstController(reduceMotion)
 
-  const deadline = controller.restTimer.active && !controller.finished ? controller.restTimer.deadlineMs : null
+  const deadline = !paused && controller.restTimer.active && !controller.finished ? controller.restTimer.deadlineMs : null
   useEffect(() => {
     if (deadline == null) return
     let id: ReturnType<typeof setTimeout>
@@ -516,7 +527,8 @@ export function WorkoutModePage({
         const renderPreview = (index: number) =>
           renderCardInterior(cards[index], cardStageW, cardHeight, false)
 
-        return <WorkoutMotion render={renderFrame} width={cardStageW} count={cards.length} controller={controller} />
+        return <WorkoutMotion render={renderFrame} width={cardStageW} count={cards.length} controller={controller}
+          paused={paused} edge={onHide ? Math.min(24, viewW * 0.06) : 0} />
 
         function renderFrame({ motion, changeMotion, dragGesture }: MotionFrame) {
         const scrubPos = motion?.scrub ?? null
@@ -597,7 +609,15 @@ export function WorkoutModePage({
                   />
                 ) : null}
 
-                <ElapsedClock controller={controller} palette={palette} />
+                {!paused && (!showTopRestPill || viewW >= 380) ? <ElapsedClock controller={controller} palette={palette} /> : null}
+                {onHide ? (
+                  <Button action={onHide} buttonStyle="plain"
+                    accessibilityLabel={uiText(locale, "收起有思", "Minimize Yours", "Yoursを最小化")}>
+                    <ZStack frame={{ width: 36, height: 38 }}>
+                      <Image systemName="arrow.down.right.and.arrow.up.left" font={16} foregroundStyle={palette.fg} />
+                    </ZStack>
+                  </Button>
+                ) : null}
 
                 {!controller.finished ? (
                   <Button
@@ -809,7 +829,7 @@ export function WorkoutModePage({
                         const card = cards[index]
                         const pose = computeCardPose(d, cardStageW, cardHeight)
                         const editable = interactive && settled && index === currentIdx
-                        const sheen = reduceMotion ? null : sheenStart(controller.restTimer, index, Date.now())
+                        const sheen = paused || reduceMotion ? null : sheenStart(controller.restTimer, index, Date.now())
                         const resting = isRestingActive && restTargetFlat === index
                         return (
                           <ZStack
@@ -1422,7 +1442,9 @@ type MotionFrame = {
   dragGesture: ReturnType<typeof DragGesture>
 }
 
-function WorkoutMotion({ render, controller, width, count }: {
+function WorkoutMotion({ render, controller, width, count, paused, edge }: {
+  paused: boolean
+  edge: number
   render: (frame: MotionFrame) => ReturnType<typeof ZStack>
   controller: WorkoutSessionController
   width: number
@@ -1437,15 +1459,16 @@ function WorkoutMotion({ render, controller, width, count }: {
     latest.current = next
     setMotion(next)
   }
+  useEffect(() => { if (paused) changeMotion(null) }, [paused])
   const dragGesture = useMemo(() => DragGesture({ minDistance: 10, coordinateSpace: "global" })
-    .onChanged(({ translation }) => {
-      if (latest.current?.scrub != null || controller.saving) return
+    .onChanged(({ translation, startLocation }) => {
+      if (paused || startLocation.x < edge || latest.current?.scrub != null || controller.saving) return
       const dx = Math.round(translation.width)
       if (!latest.current && Math.abs(translation.height) > Math.abs(dx)) return
       changeMotion({ dx })
     })
-    .onEnded(({ translation, velocity }) => {
-      if (latest.current?.scrub != null) return
+    .onEnded(({ translation, velocity, startLocation }) => {
+      if (paused || startLocation.x < edge || latest.current?.scrub != null) return
       if (!latest.current && Math.abs(translation.height) > Math.abs(translation.width)) return
       const start = controller.flatIndex
       const target = resolveDeckDropIndex(start, translation.width, velocity?.width ?? 0, width, count)
@@ -1454,6 +1477,6 @@ function WorkoutMotion({ render, controller, width, count }: {
         controller.jumpToFlat(target)
       }
       changeMotion(null)
-    }), [controller, width, count])
+    }), [controller, width, count, paused, edge])
   return render({ motion, changeMotion, dragGesture })
 }

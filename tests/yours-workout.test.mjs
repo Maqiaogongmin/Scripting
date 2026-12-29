@@ -22,6 +22,9 @@ const { WorkoutSessionController } = await import("../src/Yours/workout/session-
 const { computeCardPose, resolveDeckDropIndex, deckPosition, deckLayers } = await import("../src/Yours/workout/deck.ts")
 const { computeScrubberGeometry, createScrubHandler } = await import("../src/Yours/workout/scrubber-geometry.ts")
 const { sheenStart, SHEEN_MS, adjustRestTimer, evaluateRestTimer, startRestTimer } = await import("../src/Yours/workout/rest-timer.ts")
+const { captureWorkout, resumeWorkout, restKey, openReminder, claimWriter, ALERT_KEY, RESUME_KEY } = await import('../src/Yours/workout/resume.ts')
+const { createMemoryStore, readAppSettingsForBackup } = await import('../src/Yours/transfer/preferences.ts')
+const { restAlerts } = await import('../src/Yours/workout/rest-alerts.ts')
 hooks.deregister()
 
 test("scrubbing cleans up on cancellation, ignores extra fingers and commits once", () => {
@@ -685,4 +688,150 @@ test("replaceAction supports full _ReplacementActionSheet parameter overrides", 
   assert.equal(ctrl.actions[0].note, "慢下放")
   assert.equal(ctrl.flatSets.length, 2)
   assert.equal(ctrl.setIndex, 2) // clamped safely when sets shrank from 4 to 2
+})
+
+async function startRestFixture() {
+  const db = createDb()
+  await migrateLocalTrainingDatabase(db)
+  const repo = new LocalTrainingRepository(db, () => 'local')
+  const routine = await repo.saveRoutine({ name: 'Rest', totalWeeks: 1, daysPerWeek: 1,
+    days: [{ week: 1, day: 1, name: 'Day', actions: [{ exerciseName: 'Bench', targetSets: 5, restSeconds: 120 }] }] })
+  const [day] = await repo.listDaysForRoutine(routine.id)
+  const s = await repo.startSessionFromDay(routine.id, day.id)
+  const now = s.startedAt * 1000 + 1000
+  const c = new WorkoutSessionController({ repo, nowMs: () => now })
+  c.load(s, [], [])
+  return { db, repo, c, s, now }
+}
+
+test('cold start recovers empty first set only with a valid device-local workout point', async () => {
+  const { repo, c, now } = await startRestFixture()
+  const p = captureWorkout(c, true)
+  assert.equal((await resumeWorkout(repo, p, now)).point.visible, true)
+  assert.equal(await resumeWorkout(repo, null, now), null)
+  assert.equal(await resumeWorkout(repo, { ...p, syncId: 'different' }, now), null)
+  assert.equal(await resumeWorkout(repo, p, now + 86400000), null)
+  const store = createMemoryStore({ [RESUME_KEY]: p, [ALERT_KEY]: true })
+  claimWriter(store, assert.fail)
+  assert.deepEqual(readAppSettingsForBackup(store).extra, {})
+})
+
+test('rest is deadline based across process loss; restore viewed and expected cards separately', async () => {
+  const { repo, c, now, s } = await startRestFixture()
+  await c.submitSet(0, 3)
+  const old = restKey(c)
+  c.adjustRest(15)
+  c.jumpToFlat(1)
+  await c.updateDraft(0, 2, { weightText: '42.' })
+  const p = JSON.parse(JSON.stringify(captureWorkout(c, true)))
+  for (const delay of [30, 134, 135, 165, 600]) {
+    const time = now + delay * 1000
+    const { data, point } = await resumeWorkout(repo, p, time)
+    const restored = new WorkoutSessionController({ repo, nowMs: () => time, onRestOvertimeHaptic: assert.fail })
+    restored.load(data.session, data.logs, data.drafts, point)
+    restored.tickRest()
+    assert.equal(restored.flatIndex, 1)
+    assert.equal(restored.expectedFlat, 3)
+    assert.equal(restored.resolveInputs(0, 2).weightText, '42.')
+    assert.equal(restored.elapsedSeconds, 1 + delay)
+    assert.equal(evaluateRestTimer(restored.restTimer, time).snapshot.remainingSeconds || 0, 135 - delay)
+    assert.equal(openReminder(restored, old), false)
+    assert.equal(openReminder(restored, restKey(c)), true)
+    assert.equal(restored.flatIndex, 3)
+    if (delay === 600) await restored.submitSet(0, 4)
+  }
+  assert.equal((await repo.getLogsForSession(s.id))[0].restSeconds, 135)
+  assert.equal((await resumeWorkout(repo, p, now)).point, undefined)
+})
+
+test('invalid rest, skip, undo and finish invalidate old notification routes', async () => {
+  const { repo, c, now } = await startRestFixture()
+  await c.submitSet(0, 1)
+  const p = captureWorkout(c, true)
+  const key = restKey(c)
+  for (const bad of [{ targetFlat: 0 }, { targetFlat: 99 }, { sourceLogId: 999 }, { deadlineMs: NaN }]) {
+    const other = new WorkoutSessionController({ repo, nowMs: () => now })
+    other.load(c.session, c.logs, [], { ...p, rest: { ...p.rest, ...bad } })
+    assert.equal(other.restTimer.active, false)
+  }
+  await c.skipRest()
+  assert.equal(openReminder(c, key), false)
+  await c.undoSet(0, 1)
+  assert.equal(restKey(c), null)
+  await c.submitSet(0, 1)
+  assert.equal(openReminder(c, key), false)
+  await c.finishWorkout()
+  assert.equal(captureWorkout(c, true), null)
+  assert.equal(await resumeWorkout(repo, p, now), null)
+})
+
+test('old instance cannot write drafts or commit transactions; simultaneous inserts have one winner', async () => {
+  const { db, s, repo, c } = await startRestFixture()
+  const store = createMemoryStore()
+  let stale = 0
+  const old = claimWriter(store, () => stale++).guard(db)
+  claimWriter(store, assert.fail)
+  await assert.rejects(old.execute('SELECT 1'), /another window/)
+  await assert.rejects(old.transaction([]), /another window/)
+  assert.equal(stale, 2)
+  const other = new WorkoutSessionController({ repo })
+  other.load(s, [], [])
+  const before = await repo.countPendingSyncEvents()
+  const result = await Promise.all([c.submitSet(0, 1), other.submitSet(0, 1)])
+  assert.equal(result.filter(r => r.ok).length, 1)
+  assert.equal((await repo.getLogsForSession(s.id)).length, 1)
+  assert.equal(await repo.countPendingSyncEvents(), before + 1)
+})
+
+test('pending typing cannot recreate a draft after submission', async () => {
+  const { c, repo, s } = await startRestFixture()
+  const write = repo.upsertSetDraft.bind(repo)
+  let release
+  const barrier = new Promise(r => { release = r })
+  repo.upsertSetDraft = async draft => { await barrier; await write(draft) }
+  const edit = c.updateDraft(0, 1, { weightText: '3' })
+  await Promise.resolve()
+  const next = c.updateDraft(0, 1, { weightText: '35' })
+  const submit = c.submitSet(0, 1)
+  release()
+  await Promise.all([edit, next, submit])
+  assert.equal((await repo.getLogsForSession(s.id))[0].weight, 35)
+  assert.equal((await repo.getDraftsForSession(s.id)).length, 0)
+})
+
+test('notification changes during scheduling converge to one alert; preserve unrelated IDs', async () => {
+  const request = key => ({ identifier: key, content: { userInfo: { yoursRest: key } } })
+  let pending = [{ identifier: 'other', content: { userInfo: {} } }]
+  let delivered = [{ request: request('old') }]
+  let failures = 0, calls = 0
+  let release, entered
+  const barrier = new Promise(r => { release = r })
+  const ready = new Promise(r => { entered = r })
+  const update = restAlerts({
+    getAllPendingsOfCurrentScript: async () => pending,
+    getAllDeliveredsOfCurrentScript: async () => delivered,
+    removePendings: async ids => { pending = pending.filter(item => !ids.includes(item.identifier)) },
+    removeDelivereds: async ids => { delivered = delivered.filter(item => !ids.includes(item.request.identifier)) },
+  }, async ({ key }) => {
+    calls++
+    entered()
+    await barrier
+    if (key === 'denied') return false
+    pending.push(request(key))
+    return true
+  }, () => true, () => failures++)
+  const set = key => update({ key, deadline: Date.now() + 10000 })
+  void set('a')
+  await ready
+  void set('b')
+  void set('c')
+  release()
+  await set('c')
+  assert.equal(calls, 2)
+  assert.deepEqual(pending.map(p => p.identifier), ['other', 'c'])
+  assert.deepEqual(delivered, [])
+  await update(null)
+  await set('denied')
+  assert.equal(failures, 1)
+  assert.deepEqual(pending.map(p => p.identifier), ['other'])
 })

@@ -20,6 +20,7 @@ import {
   useEffect,
   useMemo,
   useObservable,
+  useRef,
   useState,
 } from "scripting"
 import { EXERCISE_SEED_ITEMS } from "./assets/exercise-seed"
@@ -87,6 +88,8 @@ import { FrostedSurface, YoursBrandMark, YoursBottomBar, YoursSideRail, YoursTab
 import { getPalette, LAYOUT, TYPOGRAPHY } from "./ui/theme"
 import { evaluateRestTimer, formatRestCountdown, OVERTIME_HAPTIC_GAP_MS } from "./workout/rest-timer"
 import { WorkoutSessionController } from "./workout/session-controller"
+import { canMinimize, watchWorkout } from "./runtime/workout-lifecycle"
+import { ALERT_KEY, RESUME_KEY, resumeWorkout, type WorkoutPoint } from "./workout/resume"
 
 
 function emptySummary(): ProfileSummary {
@@ -168,6 +171,10 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
   const [initError, setInitError] = useState<string | null>(null)
   const tab = useObservable("home")
   const [workoutPresented, setWorkoutPresented] = useState(false)
+  const [paused, setPaused] = useState(false)
+  const [alerts, setAlerts] = useState(() => store.get(ALERT_KEY) === true)
+  const [alertFailed, setAlertFailed] = useState(false)
+  const starting = useRef(false)
 
   const [themeMode, setThemeMode] = useState<ThemeModeSetting>(
     () => (store.get<ThemeModeSetting>(PREF_KEYS.themeMode) ?? "system")
@@ -208,10 +215,13 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
     exerciseRepo: CustomExerciseRepository
     vacuumSnapshot: (dbName: string, targetPath: string) => Promise<void>
     controller: WorkoutSessionController
+    lifecycle: ReturnType<typeof watchWorkout>
   } | null>(null)
 
   const systemLang = (Device as unknown as { systemLanguage?: string }).systemLanguage
   const locale = resolveLocale(localeSetting, systemLang)
+  const currentLocale = useRef(locale)
+  currentLocale.current = locale
   const isDarkSystem = Device.colorScheme === "dark"
   const palette = getPalette(themeMode, isDarkSystem)
 
@@ -233,12 +243,20 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
 
   useEffect(() => {
     let mounted = true
+    const lifecycle = watchWorkout(store, {
+      locale: () => currentLocale.current,
+      present: setWorkoutPresented,
+      pause: setPaused,
+      stale: () => setInitError(uiText(currentLocale.current, "已在另一个窗口打开有思，请在那里继续。", "Continue in the newer Yours window.", "新しいウインドウで続けてください。")),
+      alertFailed: () => setAlertFailed(true),
+    })
     void (async () => {
       try {
         // Apply any staged backup restore BEFORE opening SQLite connections
         const restore = await applyStagedRestoreIfPending(backupFs, dataDir, tempDir, store)
         if (restore.error) throw new Error(restore.error)
         if (restore.applied) {
+          await lifecycle.reset()
           setThemeMode(store.get<ThemeModeSetting>(PREF_KEYS.themeMode) ?? themeMode)
           setLocaleSetting(store.get<LocaleSetting>(PREF_KEYS.locale) ?? localeSetting)
           setVolumeRange(store.get<VolumeRange>(PREF_KEYS.volumeRange) ?? volumeRange)
@@ -248,33 +266,38 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
 
         const { trainingDb, exerciseDb } = await openYoursDatabases(dataDir)
         const deviceId = getOrCreateDeviceId(store)
-        const trainingRepo = new LocalTrainingRepository(trainingDb, () => deviceId)
+        if (!lifecycle.current()) return
+        const trainingRepo = new LocalTrainingRepository(lifecycle.guard(trainingDb), () => deviceId)
         const exerciseRepo = new CustomExerciseRepository(exerciseDb)
         await exerciseRepo.seedIfEmpty(EXERCISE_SEED_ITEMS)
 
         const controller = new WorkoutSessionController({
           repo: trainingRepo,
           onRestOvertimeHaptic: () => {
+            if (!lifecycle.visible()) return
             HapticFeedback.heavyImpact()
-            setTimeout(() => HapticFeedback.heavyImpact(), OVERTIME_HAPTIC_GAP_MS)
+            setTimeout(() => { if (lifecycle.visible()) HapticFeedback.heavyImpact() }, OVERTIME_HAPTIC_GAP_MS)
           },
           onChange: () => {
-            if (mounted) setSessionRevision((n) => n + 1)
+            if (mounted) {
+              lifecycle.save()
+              setSessionRevision((n) => n + 1)
+            }
           },
         })
 
-        // Resume last in-progress session if it has logs or drafts
-        const resumable = await trainingRepo.findResumableSession()
+        const resumable = await resumeWorkout(trainingRepo, store.get<WorkoutPoint>(RESUME_KEY), Date.now())
+        if (!lifecycle.current()) return
         if (resumable) {
-          controller.load(resumable.session, resumable.logs, resumable.drafts)
+          const { session, logs, drafts } = resumable.data
+          controller.load(session, logs, drafts, resumable.point)
         }
-
-        if (!mounted) return
+        lifecycle.bind(controller, resumable?.point?.visible === true)
         const vacuumSnapshot = async (dbName: string, targetPath: string) => {
           const db = dbName === TRAINING_DB_FILENAME ? trainingDb : exerciseDb
           await db.execute("VACUUM INTO ?", [targetPath])
         }
-        setRepos({ trainingRepo, exerciseRepo, controller, vacuumSnapshot })
+        setRepos({ trainingRepo, exerciseRepo, controller, lifecycle, vacuumSnapshot })
         const pending = await refreshAll(trainingRepo, exerciseRepo)
         setReady(true)
 
@@ -314,6 +337,7 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
     })()
     return () => {
       mounted = false
+      lifecycle.dispose()
     }
   }, [])
 
@@ -373,7 +397,7 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
     )
   }
 
-  const { trainingRepo, exerciseRepo, controller, vacuumSnapshot } = repos
+  const { trainingRepo, exerciseRepo, controller, lifecycle, vacuumSnapshot } = repos
 
   const activeSummary = controller.isActive
     ? (() => {
@@ -524,6 +548,7 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
         await training.getDailyRecords(0, nowUnixSeconds() + 86400)
         await new CustomExerciseRepository(exerciseDb).listExercises()
       })
+      await lifecycle.reset()
       return { safetyBackupName: safetyName }
     },
     async onExportVault() {
@@ -670,8 +695,8 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
             repo={trainingRepo}
             locale={locale}
             palette={palette}
-            weatherPaused={reduceMotion || tab.value !== "home" || Boolean(exerciseSheet || profileSheet)}
-            onOpenActiveWorkout={() => setWorkoutPresented(true)}
+            weatherPaused={paused || reduceMotion || tab.value !== "home" || Boolean(exerciseSheet || profileSheet)}
+            onOpenActiveWorkout={() => lifecycle.show(true)}
             onDataChanged={async () => { await refreshAll(trainingRepo, exerciseRepo) }}
           />
     ),
@@ -683,9 +708,21 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
             locale={locale}
             palette={palette}
             onStartDay={async (routineId, dayId) => {
-              const session = await trainingRepo.startSessionFromDay(routineId, dayId)
-              controller.load(session, [], [])
-              setWorkoutPresented(true)
+              if (starting.current || controller.saving || !lifecycle.current()) return
+              if (controller.isActive && controller.session?.dayId === dayId) {
+                lifecycle.show(true)
+                return
+              }
+              starting.current = true
+              try {
+                await controller.flushDrafts()
+                const session = await trainingRepo.startSessionFromDay(routineId, dayId)
+                if (!lifecycle.current()) return
+                controller.load(session, [], [])
+                lifecycle.show(true)
+              } finally {
+                starting.current = false
+              }
             }}
             onChanged={async () => { await refreshAll(trainingRepo, exerciseRepo) }}
           />
@@ -707,7 +744,14 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
       <Button title={`${summaryError} ↻`} action={() => setDataRevision(n => n + 1)} />
     ) : (
           <ProfilePage
-            onExit={() => dismiss()}
+            onExit={async () => { await controller.flushDrafts(); dismiss() }}
+            alerts={alerts}
+            alertFailed={alertFailed}
+            onAlerts={value => {
+              setAlertFailed(false)
+              setAlerts(value)
+              lifecycle.setAlerts(value)
+            }}
             summary={summary}
             volumeRange={volumeRange}
             onChangeVolumeRange={(r) => {
@@ -752,10 +796,15 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
       locale={locale}
       palette={palette}
       reduceMotion={reduceMotion}
-      onMinimize={() => setWorkoutPresented(false)}
+      paused={paused}
+      onHide={canMinimize ? async () => {
+        await controller.flushDrafts()
+        if (lifecycle.visible()) await Script.minimize()
+      } : undefined}
+      onMinimize={() => lifecycle.show(false)}
       onFinished={async (options) => {
         controller.clear()
-        setWorkoutPresented(false)
+        lifecycle.show(false)
         await refreshAll(trainingRepo, exerciseRepo)
         if (options?.openPoster) {
           setSelectedDateKey(formatLocalDateKey(nowUnixSeconds()))
@@ -808,9 +857,9 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
         {content}
 
         {/* Minimized in-progress workout floating bubble positioned clear of tab bar */}
-        {!workoutVisible && controller.isActive ? (
+        {!paused && !workoutVisible && controller.isActive ? (
           <WorkoutBubble controller={controller} locale={locale} palette={palette}
-            isLandscapeTablet={isLandscapeTablet} onOpen={() => setWorkoutPresented(true)} />
+            isLandscapeTablet={isLandscapeTablet} onOpen={() => lifecycle.show(true)} />
         ) : null}
 
         {/* Root-level floating exercise detail/editor sheet */}
@@ -896,6 +945,7 @@ void (async () => {
         </GeometryReader>
       ),
       modalPresentationStyle: "fullScreen",
+      swipeBackBehavior: canMinimize ? "minimize" : "disabled",
     })
   } finally {
     Script.exit()
