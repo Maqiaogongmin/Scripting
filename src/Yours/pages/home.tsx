@@ -200,10 +200,6 @@ export function HomePage({
     selectedDateKey !== todayKey || calMonth !== todayM || calYear !== todayY
 
   const HERO_TOP_PAD = 12
-  const fade = weatherPaused ? undefined : Transition.opacity()
-  const backdropAnimation = weatherPaused ? undefined : {
-    animation: Animation.easeOut(0.26), value: mood ?? selectedDateKey,
-  }
 
   return (
     <GeometryReader frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
@@ -242,25 +238,20 @@ export function HomePage({
               frame={{ width: viewW, minHeight: viewH, alignment: "topLeading" }}
             >
               {showCalendar ? (
-                <ZStack alignment="topLeading" frame={{ width: viewW, height: heroHeight * 2 }}
-                  allowsHitTesting={false} animation={backdropAnimation}>
-                {!mood ? <Text
-                  key={selectedDateKey} transition={fade}
+                <Text
                   font={Math.min(284, viewW * 0.66, heroHeight * 2.15)}
                   fontWeight="black" fontWidth="condensed" fixedSize={true}
                   foregroundStyle={activeOrRecorded ? palette.accent : palette.fg}
-                  opacity={activeOrRecorded ? 0.32 : 0.07}
+                  opacity={mood ? 0 : activeOrRecorded ? 0.32 : 0.07}
                   monospacedDigit={true}
                   frame={{ height: heroHeight * 2 }}
                   offset={{ x: -6, y: 26 + viewportGeo.safeAreaInsets.top }}
                   allowsHitTesting={false}
                 >
                   {String(day)}
-                </Text> : null}
-                </ZStack>
+                </Text>
               ) : null}
               <VStack
-                animation={weatherPaused ? undefined : { animation: Animation.easeOut(0.2), value: selectedDateKey }}
                 alignment="leading"
                 spacing={LAYOUT.componentGap}
                 padding={{
@@ -278,12 +269,12 @@ export function HomePage({
                     alignment="leading"
                     spacing={0}
                     padding={{ horizontal: 20, vertical: 18 }}
-                    frame={{ maxWidth: "infinity", minHeight: 144, alignment: "topLeading" }}
+                    frame={{ maxWidth: "infinity", alignment: "leading" }}
                     background={
-                      <ZStack animation={backdropAnimation}>
-                        {mood ? (
-                          <GeometryReader key={mood} transition={fade} allowsHitTesting={false}>
+                      <ZStack>
+                          <GeometryReader allowsHitTesting={false}>
                             {({ size }) => {
+                              if (!mood) return <VStack />
                               // The canvas origin moves with the card. Its collision plane is local y = 0.
                               const inset = (viewW - size.width) / 2
                               const sky = viewH * 0.4
@@ -295,7 +286,6 @@ export function HomePage({
                               )
                             }}
                           </GeometryReader>
-                        ) : null}
                         <FrostedSurface palette={palette} radius={28} showMood={!!mood} />
                       </ZStack>
                     }
