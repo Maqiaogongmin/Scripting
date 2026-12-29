@@ -17,7 +17,6 @@ import {
   isFlatDone,
   nextPendingAfter,
   resolveExpectedFlat,
-  statusOfFlat,
 } from "./deck"
 import type { RestTimerState } from "./rest-timer"
 import {
@@ -197,10 +196,9 @@ export class WorkoutSessionController {
    * 2. Saved log value
    * 3. Plan target
    */
-  resolveInputs(actionIndex: number, setIndex: number): SetInputValues {
+  resolveInputs(actionIndex: number, setIndex: number, log = this.getSavedLog(actionIndex, setIndex)): SetInputValues {
     const action = this.actions[actionIndex]
     const draft = this.drafts.get(draftKey(actionIndex, setIndex))
-    const log = this.getSavedLog(actionIndex, setIndex)
     const isFree = normalizeRecordMode(action?.recordMode) === "free"
 
     const weightText =
@@ -245,9 +243,13 @@ export class WorkoutSessionController {
 
   getCardViewModels(): GymSetCardViewModel[] {
     const exp = this.expectedFlat
+    // Build once per snapshot, keeping last-write-wins like getSavedLog.
+    const saved = new Map<string, WorkoutLog>()
+    for (const log of this.logs) saved.set(draftKey(log.actionIndex, log.setIndex), log)
     return this.flatSets.map((ref, idx) => {
       const action = this.actions[ref.exerciseIndex]
-      const status = statusOfFlat(this.flatSets, this.logs, idx, exp)
+      const savedLog = saved.get(draftKey(ref.exerciseIndex, ref.setIndex)) ?? null
+      const status = savedLog ? "done" : idx === exp ? "expected" : "pending"
       const isFreeRecord = normalizeRecordMode(action.recordMode) === "free"
       return {
         flatIndex: idx,
@@ -258,8 +260,8 @@ export class WorkoutSessionController {
         status,
         isDone: status === "done",
         isFreeRecord,
-        inputs: this.resolveInputs(ref.exerciseIndex, ref.setIndex),
-        savedLog: this.getSavedLog(ref.exerciseIndex, ref.setIndex),
+        inputs: this.resolveInputs(ref.exerciseIndex, ref.setIndex, savedLog),
+        savedLog,
       }
     })
   }

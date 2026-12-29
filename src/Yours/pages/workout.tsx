@@ -20,7 +20,10 @@ import {
   VStack,
   ZStack,
   useEffect,
+  useMemo,
+  useRef,
   useState,
+  type VirtualNode,
   type Color,
 } from "scripting"
 import { PageScroll } from "../ui/page-scroll"
@@ -246,7 +249,7 @@ export function WorkoutModePage({
   const cards = controller.getCardViewModels()
   const currentIdx = controller.flatIndex
   const currentCard = cards[currentIdx] ?? null
-  const summary = controller.getSummaryCounts()
+  const summary = controller.finished ? controller.getSummaryCounts() : null
   const isRestingActive = deadline != null && deadline > Date.now()
   const restTargetFlat = controller.restTimer.targetFlat
 
@@ -510,24 +513,18 @@ export function WorkoutModePage({
         const summaryLeft = (viewW - summaryMaxW) / 2
         const moodBarWidth = Math.max(0, summaryMaxW - 44)
 
-        // Reuse card bodies only for this data snapshot and geometry.
-        const previews = new Map<number, ReturnType<typeof renderCardInterior>>()
-        function preview(index: number) {
-          const cached = previews.get(index)
-          if (cached) return cached
-          const body = renderCardInterior(cards[index], cardStageW, cardHeight, false)
-          previews.set(index, body)
-          return body
-        }
+        const renderPreview = (index: number) =>
+          renderCardInterior(cards[index], cardStageW, cardHeight, false)
 
-        return <WorkoutMotion render={renderFrame} />
+        return <WorkoutMotion render={renderFrame} width={cardStageW} count={cards.length} controller={controller} />
 
-        function renderFrame({ dragX, setDragX, scrubPos, setScrubPos }: MotionFrame) {
-        const effectivePos = scrubPos ?? deckPosition(currentIdx, dragX, cardStageW, cards.length)
+        function renderFrame({ motion, changeMotion, dragGesture }: MotionFrame) {
+        const scrubPos = motion?.scrub ?? null
+        const effectivePos = scrubPos ?? deckPosition(currentIdx, motion?.dx ?? 0, cardStageW, cards.length)
         const parallaxDx = (currentIdx - effectivePos) * 70
         const previewIndex = Math.max(0, Math.min(cards.length - 1, Math.round(effectivePos)))
-        const settled = dragX === 0 && scrubPos == null
-  const interactive = !controller.saving
+        const settled = motion == null
+        const interactive = !controller.saving
 
         return (
           <ZStack
@@ -594,8 +591,8 @@ export function WorkoutModePage({
                     palette={palette}
                     onTap={() => {
                       HapticFeedback.selection()
+                      changeMotion(null)
                       controller.jumpToFlat(restTargetFlat)
-                      setTick((n) => n + 1)
                     }}
                   />
                 ) : null}
@@ -623,7 +620,7 @@ export function WorkoutModePage({
               </HStack>
 
               {/* Active workout or completion summary */}
-              {controller.finished ? (
+              {summary ? (
                 <PageScroll palette={palette}>
                   <HStack frame={{ maxWidth: "infinity" }} padding={{ top: 20, bottom: 32 }}>
                     <Spacer />
@@ -787,12 +784,11 @@ export function WorkoutModePage({
                     locale={locale}
                     palette={palette}
                     reduceMotion={reduceMotion}
-                    onScrubPreview={(pos) => setScrubPos(pos)}
+                    dragging={scrubPos != null}
+                    onScrubPreview={(pos) => changeMotion({ scrub: pos })}
                     onScrubEnd={(target) => {
-                      setScrubPos(null)
-                      if (target === currentIdx) return
-                      controller.jumpToFlat(target)
-                      setTick((n) => n + 1)
+                      if (target != null && target !== currentIdx && !controller.saving) controller.jumpToFlat(target)
+                      changeMotion(null)
                     }}
                   />
                   </VStack>
@@ -807,34 +803,7 @@ export function WorkoutModePage({
                       background="rgba(0, 0, 0, 0.001)"
                       contentShape={{ type: "rect", cornerRadius: 0 }}
                       allowsHitTesting={interactive}
-                      simultaneousGesture={DragGesture({ minDistance: 10, coordinateSpace: "global" })
-                        .onChanged((val) => {
-                          const dx = Math.round(val.translation.width)
-                          const dy = val.translation.height
-                          if (dragX === 0 && Math.abs(dy) > Math.abs(dx)) return
-                          if (dx !== dragX) setDragX(dx)
-                        })
-                        .onEnded((val) => {
-                          if (
-                            dragX === 0 &&
-                            Math.abs(val.translation.height) > Math.abs(val.translation.width)
-                          ) {
-                            return
-                          }
-                          const target = resolveDeckDropIndex(
-                            currentIdx,
-                            val.translation.width,
-                            val.velocity?.width ?? 0,
-                            cardStageW,
-                            cards.length,
-                          )
-                          setDragX(0)
-                          if (target !== currentIdx) {
-                            HapticFeedback.selection()
-                            controller.jumpToFlat(target)
-                            setTick((n) => n + 1)
-                          }
-                        })}
+                      simultaneousGesture={dragGesture}
                     >
                       {deckLayers(effectivePos, cards.length, !settled).map(({ index, d, contentOpacity }) => {
                         const card = cards[index]
@@ -866,7 +835,9 @@ export function WorkoutModePage({
                               {contentOpacity > 0 ? (
                               <ZStack frame={{ width: cardStageW, height: cardHeight }} opacity={contentOpacity}>
                                 {/* Sharp editable card content */}
-                                {editable ? renderCardInterior(card, cardStageW, cardHeight, true) : preview(index)}
+                                {editable ? renderCardInterior(card, cardStageW, cardHeight, true) : (
+                                  <CardPreview render={renderPreview} index={index} />
+                                )}
 
                                 {/* Real Gaussian-blurred wavy water-level rest frost */}
                                 {resting ? <YoursWorkoutRestFrostLayer
@@ -875,12 +846,7 @@ export function WorkoutModePage({
                                   cardHeight={cardHeight}
                                   palette={palette}
                                   reduceMotion={reduceMotion}
-                                  blurredCardContent={renderCardInterior(
-                                    card,
-                                    cardStageW,
-                                    cardHeight,
-                                    false,
-                                  )}
+                                  blurredCardContent={<CardPreview render={renderPreview} index={index} />}
                                 /> : null}
 
                                 {/* Bottom floating rest control bar */}
@@ -922,12 +888,13 @@ export function WorkoutModePage({
                   {currentCard ? (
                     <VStack
                       padding={{ horizontal: 16, top: 8, bottom: 16 }}
+                      allowsHitTesting={settled}
                       frame={{ maxWidth: "infinity" }}
                     >
                       <YoursWorkoutPrimaryButton
                         label={primaryLabel}
                         tone={primaryTone}
-                      enabled={!controller.saving}
+                        enabled={interactive}
                         palette={palette}
                         onPressed={() => void handleSubmit()}
                       />
@@ -1442,16 +1409,51 @@ export function WorkoutModePage({
   )
 }
 
-// Drag samples should not rebuild the session models, summary or exercise labels.
-type MotionFrame = {
-  dragX: number
-  setDragX: (x: number) => void
-  scrubPos: number | null
-  setScrubPos: (pos: number | null) => void
+// Cache only mounted previews. Scrubbing through an entire session must not
+// retain a tree of buttons, callbacks and fields for every visited set.
+function CardPreview({ render, index }: { render: (index: number) => VirtualNode; index: number }) {
+  return useMemo(() => render(index), [render, index])
 }
 
-function WorkoutMotion({ render }: { render: (frame: MotionFrame) => ReturnType<typeof ZStack> }) {
-  const [dragX, setDragX] = useState(0)
-  const [scrubPos, setScrubPos] = useState<number | null>(null)
-  return render({ dragX, setDragX, scrubPos, setScrubPos })
+type Motion = { dx: number; scrub?: never } | { scrub: number; dx?: never } | null
+type MotionFrame = {
+  motion: Motion
+  changeMotion: (next: Motion) => void
+  dragGesture: ReturnType<typeof DragGesture>
+}
+
+function WorkoutMotion({ render, controller, width, count }: {
+  render: (frame: MotionFrame) => ReturnType<typeof ZStack>
+  controller: WorkoutSessionController
+  width: number
+  count: number
+}) {
+  const [motion, setMotion] = useState<Motion>(null)
+  // Native callbacks may arrive before a render. Don't use the last rendered
+  // translation as the source of truth when reversing or releasing a swipe.
+  const latest = useRef<Motion>(null)
+  function changeMotion(next: Motion) {
+    if (latest.current?.dx === next?.dx && latest.current?.scrub === next?.scrub) return
+    latest.current = next
+    setMotion(next)
+  }
+  const dragGesture = useMemo(() => DragGesture({ minDistance: 10, coordinateSpace: "global" })
+    .onChanged(({ translation }) => {
+      if (latest.current?.scrub != null || controller.saving) return
+      const dx = Math.round(translation.width)
+      if (!latest.current && Math.abs(translation.height) > Math.abs(dx)) return
+      changeMotion({ dx })
+    })
+    .onEnded(({ translation, velocity }) => {
+      if (latest.current?.scrub != null) return
+      if (!latest.current && Math.abs(translation.height) > Math.abs(translation.width)) return
+      const start = controller.flatIndex
+      const target = resolveDeckDropIndex(start, translation.width, velocity?.width ?? 0, width, count)
+      if (!controller.saving && target !== start) {
+        HapticFeedback.selection()
+        controller.jumpToFlat(target)
+      }
+      changeMotion(null)
+    }), [controller, width, count])
+  return render({ motion, changeMotion, dragGesture })
 }

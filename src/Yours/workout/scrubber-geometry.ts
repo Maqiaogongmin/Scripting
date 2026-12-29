@@ -72,17 +72,40 @@ export function computeScrubberGeometry(
 
   const posFor = (x: number): number => {
     if (centers.length <= 1 || x <= centers[0]) return 0
-    for (let i = 0; i < centers.length - 1; i++) {
-      const c0 = centers[i]
-      const c1 = centers[i + 1]
-      if (x <= c1) {
-        const span = c1 - c0
-        if (span <= 0.0001) return i
-        return i + (x - c0) / span
-      }
+    let lo = 0, hi = centers.length - 1
+    if (x >= centers[hi]) return hi
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >>> 1
+      if (centers[mid] < x) lo = mid
+      else hi = mid
     }
-    return centers.length - 1
+    return lo + (x - centers[lo]) / (centers[hi] - centers[lo])
   }
 
   return { width, segs, centers, isEmpty, minX, maxX, clampX, xFor, posFor }
+}
+
+// A second finger or late event cannot move or release the current preview.
+export function createScrubHandler(
+  preview: (x: number) => void,
+  finish: (x: number | null) => void,
+) {
+  let owner: string | null = null
+  let lastX = NaN
+  return ({ touchId, phase, location }: {
+    touchId: string
+    phase: 'began' | 'moved' | 'ended' | 'cancelled'
+    location: { x: number }
+  }) => {
+    if (phase === 'began' && owner == null) owner = touchId
+    if (owner !== touchId) return
+    if (phase === 'ended' || phase === 'cancelled') {
+      owner = null
+      lastX = NaN
+      finish(phase === 'ended' ? location.x : null)
+    } else if (lastX !== location.x) {
+      lastX = location.x
+      preview(lastX)
+    }
+  }
 }

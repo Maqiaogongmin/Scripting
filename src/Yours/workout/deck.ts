@@ -152,7 +152,9 @@ export function deckLayers(position: number, count: number, dragging = false) {
   for (let index = Math.min(count - 1, front + 4); index >= first; index--) {
     const d = index - position
     if (d >= 3.8) continue
-    const contentOpacity = Math.max(0, Math.min(1, 1 - (d - 0.12) / 0.75))
+    // The neighbour must already be legible when the outgoing card uncovers
+    // the centre. Keep the soft fade and empty distant shells.
+    const contentOpacity = Math.max(0, Math.min(1, (1 - d) / 0.55))
     layers.push({ index, d, contentOpacity })
   }
   return layers

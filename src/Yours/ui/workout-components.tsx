@@ -14,6 +14,7 @@ import {
   Button,
   Canvas,
   Circle,
+  Device,
   DragGesture,
   HStack,
   Image,
@@ -26,6 +27,7 @@ import {
   VStack,
   ZStack,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CanvasProps,
@@ -35,7 +37,7 @@ import {
 import { t, type AppLocale } from "../l10n/index"
 import type { GymSetStatus } from "../workout/deck"
 import { SHEEN_MS, REST_STEP_SECONDS, formatRestCountdown, type RestTimerState } from "../workout/rest-timer"
-import { computeScrubberGeometry, type ScrubberGeometry } from "../workout/scrubber-geometry"
+import { computeScrubberGeometry, createScrubHandler, type ScrubberGeometry } from "../workout/scrubber-geometry"
 import { type YoursPalette } from "./theme"
 import { FrostedSurface } from "./glass"
 
@@ -101,14 +103,7 @@ export function YoursGlassBackdrop({
   const numberAlpha = light ? 0.5 : 0.62
   const numeralTop = Math.max(88, cardCenterY - 220)
 
-  return (
-    <ZStack
-      alignment="topLeading"
-      frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" }}
-      allowsHitTesting={false}
-      clipped={true}
-    >
-      {/* Localized 540x540 radial ambient status glow centered behind the card */}
+  const glow = useMemo(() => (
       <Canvas
         opaque={false}
         allowsHitTesting={false}
@@ -137,7 +132,16 @@ export function YoursGlassBackdrop({
           ctx.fillRect(0, 0, size.width, size.height)
         }}
       />
+  ), [light, status, statusColor, cardCenterY])
 
+  return (
+    <ZStack
+      alignment="topLeading"
+      frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "topLeading" }}
+      allowsHitTesting={false}
+      clipped={true}
+    >
+      {glow}
       {/* Giant 480pt condensed translucent set numeral on the trailing side */}
       <HStack
         frame={{ maxWidth: "infinity" }}
@@ -185,17 +189,8 @@ export function YoursWorkoutCardSurface({
   const light = palette.brightness === "light"
   const statusColor = statusHexFor(status, palette)
 
-  return (
-    <ZStack
-      frame={{ width, height }}
-      clipShape={{ type: "rect", cornerRadius: radius, style: "continuous" }}
-      shadow={{
-        color: light ? "rgba(30, 30, 36, 0.14)" : "rgba(0, 0, 0, 0.50)",
-        radius: 28,
-        y: 14,
-      }}
-    >
-      {/* Background: 155deg state-tinted translucent fill + top specular sheen */}
+  // Motion changes transforms and veil opacity, not the glass drawing commands.
+  const glass = useMemo(() => (
       <Canvas
         opaque={false}
         allowsHitTesting={false}
@@ -242,10 +237,8 @@ export function YoursWorkoutCardSurface({
           ctx.fillRect(0, 0, w, h)
         }}
       />
-
-      {children ?? null}
-
-      {/* Foreground: chromatic side edge glows + diagonal state-tinted _RimPainter stroke */}
+  ), [width, height, light, status, statusColor])
+  const rim = useMemo(() => (
       <Canvas
         opaque={false}
         allowsHitTesting={false}
@@ -287,15 +280,25 @@ export function YoursWorkoutCardSurface({
           ctx.lineWidth = 1.5
           drawRoundedRectPath(ctx, 0.75, 0.75, w - 1.5, h - 1.5, radius - 0.75)
           ctx.stroke()
-
-          // Depth dimming veil for rear stacked cards
-          if (dimAlpha > 0.005) {
-            ctx.fillStyle = rgba(palette.bg, Math.min(0.45, dimAlpha))
-            drawRoundedRectPath(ctx, 0, 0, w, h, radius)
-            ctx.fill()
-          }
         }}
       />
+  ), [width, height, radius, light, status, statusColor, palette.success, palette.accent])
+
+  return (
+    <ZStack
+      frame={{ width, height }}
+      clipShape={{ type: "rect", cornerRadius: radius, style: "continuous" }}
+      shadow={{
+        color: light ? "rgba(30, 30, 36, 0.14)" : "rgba(0, 0, 0, 0.50)",
+        radius: 28,
+        y: 14,
+      }}
+    >
+      {glass}
+      {children ?? null}
+      {rim}
+      <Rectangle fill={palette.bg} frame={{ width, height }}
+        opacity={dimAlpha > 0.005 ? Math.min(0.45, dimAlpha) : 0} allowsHitTesting={false} />
     </ZStack>
   )
 }
@@ -360,8 +363,6 @@ function drawScrubberTrack(
   geom: ScrubberGeometry,
   items: readonly ScrubberItem[],
   palette: YoursPalette,
-  restElapsedFraction: number,
-  pulseAlpha: number,
 ) {
   const light = palette.brightness === "light"
   const n = geom.segs.length
@@ -380,12 +381,8 @@ function drawScrubberTrack(
       ctx.fillStyle = light ? "rgba(216, 111, 50, 0.24)" : "rgba(232, 121, 58, 0.26)"
       drawRoundedRectPath(ctx, seg.x, seg.y, seg.width, seg.height, rad)
       ctx.fill()
-      const filledW = Math.max(2, seg.width * Math.max(0, Math.min(1, restElapsedFraction)))
-      ctx.fillStyle = palette.accent
-      drawRoundedRectPath(ctx, seg.x, seg.y, filledW, seg.height, rad)
-      ctx.fill()
     } else if (item.status === "expected") {
-      ctx.fillStyle = rgba(palette.accent, pulseAlpha)
+      ctx.fillStyle = palette.accent
       drawRoundedRectPath(ctx, seg.x, seg.y, seg.width, seg.height, rad)
       ctx.fill()
     } else {
@@ -394,6 +391,17 @@ function drawScrubberTrack(
       ctx.fill()
     }
   }
+}
+
+function drawRestProgress(
+  ctx: Parameters<CanvasProps["draw"]>[0],
+  seg: ScrubberGeometry["segs"][number],
+  accent: Color,
+  fraction: number,
+) {
+  ctx.fillStyle = accent
+  drawRoundedRectPath(ctx, seg.x, seg.y, Math.max(2, seg.width * fraction), seg.height, 4)
+  ctx.fill()
 }
 
 // Local redraw only: clocks must never invalidate the deck or root tabs.
@@ -423,6 +431,7 @@ export function YoursWorkoutScrubber({
   locale,
   palette,
   reduceMotion,
+  dragging,
   onScrubPreview,
   onScrubEnd,
 }: {
@@ -436,24 +445,51 @@ export function YoursWorkoutScrubber({
   locale: AppLocale
   palette: YoursPalette
   reduceMotion: boolean
+  dragging: boolean
   onScrubPreview: (pos: number) => void
-  onScrubEnd?: (targetFlat: number) => void
+  onScrubEnd: (targetFlat: number | null) => void
 }) {
-  const [dragging, setDragging] = useState(false)
-  const [dragPos, setDragPos] = useState(viewedFlatIndex)
-  const lastNearestRef = useRef(viewedFlatIndex)
+  const effectiveWidth = Math.max(120, trackWidth)
+  const geom = useMemo(() => computeScrubberGeometry(effectiveWidth, setsPerExercise),
+    [effectiveWidth, setsPerExercise])
+  const lastNearestRef = useRef(Math.round(viewedFlatIndex))
+  if (!dragging) lastNearestRef.current = Math.round(viewedFlatIndex)
 
-  useClock(!!restTimer && reduceMotion, MASK_UPDATE_MS)
+  // Keep the native input surface attached across preview frames. Only the
+  // dedicated track receives raw touches; card buttons still use SwiftUI.
+  const handlers = useRef({ geom, onScrubPreview, onScrubEnd })
+  handlers.current = { geom, onScrubPreview, onScrubEnd }
+  const gesture = useMemo(() => {
+    function preview(x: number) {
+      const pos = handlers.current.geom.posFor(x)
+      const nearest = Math.round(pos)
+      handlers.current.onScrubPreview(pos)
+      if (nearest !== lastNearestRef.current) {
+        lastNearestRef.current = nearest
+        HapticFeedback.selection()
+      }
+    }
+    function finish(x: number | null) {
+      const { geom, onScrubEnd } = handlers.current
+      onScrubEnd(x == null ? null : Math.round(geom.posFor(x)))
+    }
+    return parseInt(Device.systemVersion, 10) >= 18
+      ? { onTouchGesture: { onEvent: createScrubHandler(preview, finish) } }
+      : { highPriorityGesture: DragGesture({ minDistance: 0, coordinateSpace: "local" })
+          .onChanged(val => preview(val.location.x))
+          .onEnded(val => finish(val.location.x)) }
+  }, [])
+
+  // During rest the target is also the expected set. Only its fill moves.
+  const track = useMemo(() => (
+    <Canvas opaque={false} allowsHitTesting={false} frame={{ width: effectiveWidth, height: 26 }}
+      draw={ctx => drawScrubberTrack(ctx, geom, items, palette)} />
+  ), [geom, items, palette])
+  const restSeg = restTimer?.targetFlat != null ? geom.segs[restTimer.targetFlat] : null
+  useClock(!!restSeg && reduceMotion, MASK_UPDATE_MS)
   const total = items.length
   if (total === 0) return null
-
-  if (!dragging) {
-    lastNearestRef.current = viewedFlatIndex
-  }
-
-  const effectiveWidth = Math.max(120, trackWidth)
-  const geom = computeScrubberGeometry(effectiveWidth, setsPerExercise)
-  const pos = dragging ? dragPos : Math.max(0, Math.min(total - 1, viewedFlatIndex))
+  const pos = Math.max(0, Math.min(total - 1, viewedFlatIndex))
   const nearest = Math.max(0, Math.min(total - 1, Math.round(pos)))
   const thumbX = geom.xFor(pos)
   const thumbW = dragging ? 76 : 34
@@ -525,27 +561,7 @@ export function YoursWorkoutScrubber({
         frame={{ width: effectiveWidth, height: 48, alignment: "topLeading" }}
         background="rgba(0, 0, 0, 0.001)"
         contentShape={{ type: "rect", cornerRadius: 16 }}
-        highPriorityGesture={DragGesture({ minDistance: 0, coordinateSpace: "local" })
-          .onChanged((val) => {
-            const x = geom.clampX(val.location.x)
-            const nextPos = geom.posFor(x)
-            const nextNearest = Math.max(0, Math.min(total - 1, Math.round(nextPos)))
-            if (!dragging) setDragging(true)
-            setDragPos(nextPos)
-            onScrubPreview(nextPos)
-            if (nextNearest !== lastNearestRef.current) {
-              lastNearestRef.current = nextNearest
-              HapticFeedback.selection()
-            }
-          })
-          .onEnded((val) => {
-            const x = geom.clampX(val.location.x)
-            const target = Math.max(0, Math.min(total - 1, Math.round(geom.posFor(x))))
-            setDragging(false)
-            setDragPos(target)
-            lastNearestRef.current = target
-            onScrubEnd?.(target)
-          })}
+        {...gesture}
       >
         {/* 26pt Rounded Track */}
         <ZStack
@@ -564,26 +580,14 @@ export function YoursWorkoutScrubber({
           offset={{ x: 0, y: 10 }}
           allowsHitTesting={false}
         >
-          {restTimer && !reduceMotion ? (
-            <TimelineCanvas
-              opaque={false}
-              allowsHitTesting={false}
-              frame={{ width: effectiveWidth, height: 26 }}
-              draw={(ctx, _size, time) => {
-                const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(time * 4.188))
-                drawScrubberTrack(ctx, geom, items, palette, 1 - remainingLevel(restTimer), pulse)
-              }}
-            />
+          {track}
+          {restSeg && restTimer ? (reduceMotion ? (
+            <Canvas opaque={false} allowsHitTesting={false} frame={{ width: effectiveWidth, height: 26 }}
+              draw={ctx => drawRestProgress(ctx, restSeg, palette.accent, 1 - remainingLevel(restTimer))} />
           ) : (
-            <Canvas
-              opaque={false}
-              allowsHitTesting={false}
-              frame={{ width: effectiveWidth, height: 26 }}
-              draw={(ctx) => {
-                drawScrubberTrack(ctx, geom, items, palette, restTimer ? 1 - remainingLevel(restTimer) : 0, 1.0)
-              }}
-            />
-          )}
+            <TimelineCanvas opaque={false} allowsHitTesting={false} frame={{ width: effectiveWidth, height: 26 }}
+              draw={ctx => drawRestProgress(ctx, restSeg, palette.accent, 1 - remainingLevel(restTimer))} />
+          )) : null}
         </ZStack>
 
         {/* Floating Pill / Magnifying Lens Thumb */}
@@ -679,12 +683,25 @@ function drawFrostMask(
     ctx.fillRect(0, y, width, height - y)
     return
   }
-  const phase = (time / 2.6) % 1
-  const y = (x: number) => top + 4.5 * Math.sin((x / 90 + phase) * 2 * Math.PI)
+  // Match the sine and its slope at each sixth of a wavelength. Cubic
+  // interpolation error is < 0.015pt, without 130+ path commands per frame.
+  const phase = ((time / 2.6) % 1) * 2 * Math.PI
+  const omega = 2 * Math.PI / 90
+  let y = top + 4.5 * Math.sin(phase)
+  let slope = 4.5 * omega * Math.cos(phase)
   ctx.beginPath()
   ctx.moveTo(0, height)
-  for (let x = 0; x < width; x += 3) ctx.lineTo(x, y(x))
-  ctx.lineTo(width, y(width))
+  ctx.lineTo(0, y)
+  for (let x = 0; x < width; x += 15) {
+    const end = Math.min(width, x + 15)
+    const third = (end - x) / 3
+    const angle = phase + end * omega
+    const next = top + 4.5 * Math.sin(angle)
+    const nextSlope = 4.5 * omega * Math.cos(angle)
+    ctx.bezierCurveTo(x + third, y + slope * third, end - third, next - nextSlope * third, end, next)
+    y = next
+    slope = nextSlope
+  }
   ctx.lineTo(width, height)
   ctx.closePath()
   ctx.fill()

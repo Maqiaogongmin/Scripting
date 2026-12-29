@@ -20,9 +20,63 @@ const { migrateLocalTrainingDatabase } = await import("../src/Yours/data/schema.
 const { LocalTrainingRepository } = await import("../src/Yours/data/training-repo.ts")
 const { WorkoutSessionController } = await import("../src/Yours/workout/session-controller.ts")
 const { computeCardPose, resolveDeckDropIndex, deckPosition, deckLayers } = await import("../src/Yours/workout/deck.ts")
-const { computeScrubberGeometry } = await import("../src/Yours/workout/scrubber-geometry.ts")
+const { computeScrubberGeometry, createScrubHandler } = await import("../src/Yours/workout/scrubber-geometry.ts")
 const { sheenStart, SHEEN_MS, adjustRestTimer, evaluateRestTimer, startRestTimer } = await import("../src/Yours/workout/rest-timer.ts")
 hooks.deregister()
+
+test("scrubbing cleans up on cancellation, ignores extra fingers and commits once", () => {
+  const previews = [], ends = []
+  const handle = createScrubHandler(x => previews.push(x), x => ends.push(x))
+  const send = (touchId, phase, x) => handle({ touchId, phase, location: { x } })
+  send("a", "began", 20)
+  send("a", "moved", 110)
+  send("a", "moved", 110)
+  send("b", "began", 250)
+  send("b", "ended", 250)
+  send("a", "cancelled", 110)
+  send("a", "ended", 130)
+  send("c", "began", 110)
+  send("c", "ended", 141)
+  send("c", "ended", 141)
+  assert.deepEqual(previews, [20, 110, 110])
+  assert.deepEqual(ends, [null, 141])
+})
+
+test("the incoming card is readable by midpoint; only nearby bodies stay mounted", () => {
+  for (let step = 0; step <= 1000; step++) {
+    const pos = 5 + step / 1000
+    const visible = deckLayers(pos, 200, true).filter(layer => layer.contentOpacity > 0)
+    assert.ok(visible.length <= 3)
+    const nearest = visible.find(layer => layer.index === Math.round(pos))
+    assert.ok(nearest.contentOpacity >= 0.9)
+  }
+})
+
+test("scrubber coordinate round trips across irregular groups and clamped edges", () => {
+  for (const width of [120, 404, 900]) {
+    const geom = computeScrubberGeometry(width, [3, 1, 2, 4, 1])
+    assert.equal(geom.posFor(-1), 0)
+    assert.equal(geom.posFor(width + 10), 10)
+    for (let step = 0; step <= 1000; step++) {
+      const pos = step / 100
+      assert.ok(Math.abs(geom.posFor(geom.xFor(pos)) - pos) < 1e-9)
+    }
+  }
+})
+
+test("card snapshots use the latest log and keep draft priority", () => {
+  const ctrl = new WorkoutSessionController({ repo: {} })
+  const first = { actionIndex: 0, setIndex: 1, weight: 30 }
+  const last = { ...first, weight: 45 }
+  ctrl.load({ actionsSnapshot: [{ targetSets: 3 }] }, [first, last],
+    [{ actionIndex: 0, setIndex: 1, weightText: "47." }])
+  const cards = ctrl.getCardViewModels()
+  assert.equal(cards[0].savedLog, last)
+  assert.equal(cards[0].inputs.weightText, "47.")
+  assert.deepEqual(cards.map(c => c.status), ["done", "expected", "pending"])
+  ctrl.drafts.clear()
+  assert.equal(ctrl.getCardViewModels()[0].inputs.weightText, "45")
+})
 
 test("sheen follows the rest target without replay on remount", () => {
   const timer = startRestTimer(0, 5, 2, 1)
