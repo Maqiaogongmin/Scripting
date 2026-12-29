@@ -281,13 +281,13 @@ export function HomePage({
                               return (
                                 <ZStack frame={{ width: viewW, height: sky + viewH }} offset={{ x: -inset, y: -sky }}>
                                   <YoursWeatherScene key={mood} mood={mood} light={palette.brightness === "light"}
-                                    paused={weatherPaused} ledgeTop={sky} heroHeight={heroHeight} ledgeInset={inset} />
+                                    paused={weatherPaused} ledgeTop={sky} heroHeight={heroHeight} cardHeight={size.height} ledgeInset={inset} />
                                 </ZStack>
                               )
                             }}
                           </GeometryReader>
                         ) : null}
-                        <FrostedSurface palette={palette} radius={28} />
+                        <FrostedSurface palette={palette} radius={28} showMood={!!mood} />
                       </ZStack>
                     }
                     onTapGesture={

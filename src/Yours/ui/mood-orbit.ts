@@ -1,16 +1,12 @@
-// Reserve the settings corner; constrain the entire orbit, not individual frames.
-const heights = [0.62, 0.34, 0.55, 0.31, 0.65]
-
-export function moodOrbit(width: number, height: number, index: number, diameter: number) {
-  const lane = (width - Math.min(60, width * 0.2)) / heights.length
-  const size = Math.min(lane * 0.76, height * 0.7) * (diameter / 150)
-  // A square rotated up to six degrees needs < 0.55 diameters on each side.
-  const radius = size * 0.55
-  const travel = Math.min(lane / 2 - radius, height / 2 - radius)
-  return {
-    size,
-    x: (index + 0.5) * lane,
-    y: height / 2 + (heights[index] - 0.5) * (height - 2 * (radius + Math.min(10, travel))),
-    travel,
+// Positions relative to the day card's top edge, not the oversized weather canvas.
+export function moodOrbit(width: number, sky: number, card: number, index: number, diameter: number) {
+  const scale = Math.min(1, width / 390, index < 2 ? sky / 132 : card / 100)
+  const size = diameter * scale
+  switch (index) {
+    case 0: return { size, x: width * 0.04 + size / 2, y: -size * 0.49, scale }
+    case 1: return { size, x: width * 0.61 + size / 2, y: -sky * 0.62, scale }
+    case 2: return { size, x: width * 0.34 + size / 2, y: card * 0.66, scale }
+    case 3: return { size, x: Math.max(size * 0.16, size / 2 - width * 0.04), y: card * 0.67, scale }
+    default: return { size, x: width * 0.66 + size / 2, y: card * 0.55, scale }
   }
 }

@@ -51,7 +51,8 @@ type NavigationProps = {
   reduceMotion: boolean
 }
 
-export function FrostedSurface({ palette, radius, tint }: {
+export function FrostedSurface({ palette, radius, tint, showMood }: {
+  showMood?: boolean
   palette: YoursPalette
   radius: number
   tint?: YoursPalette["accent"]
@@ -61,7 +62,7 @@ export function FrostedSurface({ palette, radius, tint }: {
     <RoundedRectangle
       cornerRadius={radius} style="continuous" fill="thinMaterial"
       overlay={<RoundedRectangle cornerRadius={radius} style="continuous"
-        fill={tint ? { color: tint, opacity: 0.94 } : dark ? "rgba(32,32,45,0.80)" : "rgba(255,255,255,0.62)"}
+        fill={tint ? { color: tint, opacity: 0.94 } : showMood ? (dark ? "rgba(32,32,45,0.48)" : "rgba(255,255,255,0.36)") : dark ? "rgba(32,32,45,0.80)" : "rgba(255,255,255,0.62)"}
         stroke={{ shapeStyle: dark ? "rgba(255,255,255,0.15)" : "rgba(31,26,23,0.09)", strokeStyle: { lineWidth: 1 } }} />}
       shadow={{ color: dark ? "rgba(0,0,0,0.28)" : "rgba(0,0,0,0.09)",
         radius: radius <= 24 ? 8 : 16, y: radius <= 24 ? 4 : 8 }}
