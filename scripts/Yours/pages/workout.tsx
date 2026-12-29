@@ -547,15 +547,15 @@ export function WorkoutModePage({
   return (
     <GeometryReader frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
       {(geo) => {
-        const viewW = Math.max(320, geo.size.width)
-        const viewH = Math.max(640, geo.size.height)
-        const cardStageW = Math.max(260, Math.min(viewW, 440) - 44)
+        const viewW = geo.size.width
+        const viewH = geo.size.height
+        const cardStageW = Math.max(1, Math.min(viewW, 440) - 44)
         const cardHeight = Math.max(360, Math.min(420, viewH - 220))
-        const scrubberTrackW = Math.max(200, viewW - 36)
+        const scrubberTrackW = Math.max(1, viewW - 36)
         const cardCenterY = 48 + 70 + (viewH - 48 - 70 - 82) / 2
-        const summaryMaxW = Math.min(viewW - 40, 460)
+        const summaryMaxW = Math.max(0, Math.min(viewW - 40, LAYOUT.workoutMaxWidth))
         const summaryLeft = (viewW - summaryMaxW) / 2
-        const moodBarWidth = Math.max(220, summaryMaxW - 44)
+        const moodBarWidth = Math.max(0, summaryMaxW - 44)
 
         const effectivePos = scrubPos ?? deckPosition(currentIdx, dragX, cardStageW, cards.length)
         const parallaxDx = (currentIdx - effectivePos) * 70

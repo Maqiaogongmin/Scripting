@@ -152,12 +152,12 @@ function WorkoutBubble({ controller, locale, palette, isLandscapeTablet, onOpen 
   )
 }
 
-function YoursRoot({ wide }: { wide: boolean }) {
+function YoursRoot({ wide, width }: { wide: boolean; width: number }) {
   const [dir, setDir] = useState(() => activeDataDir(getYoursDataDir(), createStorageAdapter()))
-  return <YoursApp key={dir} dataDir={dir} isLandscapeTablet={wide} reload={setDir} />
+  return <YoursApp key={dir} dataDir={dir} isLandscapeTablet={wide} width={width} reload={setDir} />
 }
 
-function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: boolean; dataDir: string; reload: (dir: string) => void }) {
+function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTablet: boolean; width: number; dataDir: string; reload: (dir: string) => void }) {
   const store = useMemo(() => createStorageAdapter(), [])
   const backupFs = useMemo(() => createBackupFsAdapter(), [])
   const vaultFs = useMemo(() => createVaultFsAdapter(), [])
@@ -785,7 +785,7 @@ function YoursApp({ isLandscapeTablet, dataDir, reload }: { isLandscapeTablet: b
           ))}
         </TabView>
         {!isLandscapeTablet ? (
-          <YoursBottomBar tabs={tabs} selected={tab.value} palette={palette} reduceMotion={reduceMotion}
+          <YoursBottomBar availableWidth={width} tabs={tabs} selected={tab.value} palette={palette} reduceMotion={reduceMotion}
             onSelect={key => { if (tab.value !== key) tab.setValue(key) }} />
         ) : null}
       </VStack>
@@ -888,7 +888,7 @@ void (async () => {
     await Navigation.present({
       element: (
         <GeometryReader>
-          {({ size }) => <YoursRoot wide={size.width > size.height && size.height >= LAYOUT.tabletShortestSide} />}
+          {({ size }) => <YoursRoot width={size.width} wide={size.width > size.height && size.height >= LAYOUT.tabletShortestSide} />}
         </GeometryReader>
       ),
       modalPresentationStyle: "fullScreen",

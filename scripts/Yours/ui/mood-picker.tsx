@@ -156,7 +156,7 @@ export function YoursMoodPicker({
   locale: AppLocale
   reduceMotion?: boolean
 }) {
-  const effectiveWidth = Math.max(220, barWidth)
+  const effectiveWidth = barWidth
   const span = Math.max(0, effectiveWidth - 20 - 44)
   return (
     <HStack

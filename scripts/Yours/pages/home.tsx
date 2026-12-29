@@ -34,7 +34,7 @@ import { YoursWeatherScene } from "../ui/weather-scene"
 import { ExercisePickerView } from "./exercises"
 
 const CALENDAR_COLUMNS = Array.from({ length: 7 }, () => ({
-  size: { type: "flexible" as const, min: 32, max: "infinity" as const },
+  size: { type: "flexible" as const, min: 0, max: "infinity" as const },
   spacing: 0,
   alignment: "center" as const,
 }))
@@ -199,13 +199,14 @@ export function HomePage({
     selectedDateKey !== todayKey || calMonth !== todayM || calYear !== todayY
 
   const HERO_TOP_PAD = 12
-  const HERO_HEIGHT = 132
 
   return (
     <GeometryReader frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
       {(viewportGeo) => {
-        const viewW = Math.max(320, viewportGeo.size.width)
-        const viewH = Math.max(680, viewportGeo.size.height)
+        const viewW = viewportGeo.size.width
+        const viewH = viewportGeo.size.height
+        const heroHeight = Math.min(132, viewH * 0.2)
+        const daySize = Math.max(0, Math.min(40, (viewW - 2 * (LAYOUT.pageInset + 16)) / 7))
         return (
         <ZStack>
           <ZStack
@@ -237,12 +238,12 @@ export function HomePage({
             >
               {showCalendar && !mood ? (
                 <Text
-                  font={Math.min(284, viewW * 0.66)}
+                  font={Math.min(284, viewW * 0.66, heroHeight * 2.15)}
                   fontWeight="black" fontWidth="condensed" fixedSize={true}
                   foregroundStyle={activeOrRecorded ? palette.accent : palette.fg}
                   opacity={activeOrRecorded ? 0.32 : 0.07}
                   monospacedDigit={true}
-                  frame={{ height: HERO_HEIGHT * 2 }}
+                  frame={{ height: heroHeight * 2 }}
                   offset={{ x: -6, y: 26 + viewportGeo.safeAreaInsets.top }}
                   allowsHitTesting={false}
                 >
@@ -259,7 +260,7 @@ export function HomePage({
                 }}
                 frame={{ width: viewW, alignment: "topLeading" }}
               >
-                <VStack frame={{ height: showCalendar ? HERO_HEIGHT : 44 }} />
+                <VStack frame={{ height: showCalendar ? heroHeight : 44 }} />
 
                 {/* Merged HomeDayWidget (Day Card + Calendar hidden together when showCalendar is false) */}
                 {showCalendar ? (
@@ -466,7 +467,7 @@ export function HomePage({
                 ))}
                 {cells.map((dayNum, idx) => {
                   if (dayNum == null) {
-                    return <Text key={`e-${idx}`} frame={{ width: 40, height: 46 }}>{" "}</Text>
+                    return <Text key={`e-${idx}`} frame={{ width: daySize, height: 46 }}>{" "}</Text>
                   }
                   const key = `${calYear}-${pad2(calMonth)}-${pad2(dayNum)}`
                   const isSelected = key === selectedDateKey
@@ -489,7 +490,7 @@ export function HomePage({
                       frame={{ height: 46 }}
                     >
                       <ZStack
-                        frame={{ width: 40, height: 40 }}
+                        frame={{ width: daySize, height: daySize }}
                         background={isSelected ? palette.fg : "clear"}
                         clipShape={{ type: "rect", cornerRadius: 12, style: "continuous" }}
                         overlay={
@@ -886,8 +887,8 @@ function WorkoutRecordDetailView({
   return (
     <GeometryReader frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
       {(geo) => {
-        const viewW = Math.max(320, geo.size.width)
-        const moodBarWidth = Math.max(220, viewW - (LAYOUT.pageInset + 18) * 2)
+        const viewW = geo.size.width
+        const moodBarWidth = Math.max(0, viewW - (LAYOUT.pageInset + 18) * 2)
         return (
           <ZStack
             alignment="topLeading"
