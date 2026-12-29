@@ -9,7 +9,7 @@ const hooks = registerHooks({
     if (
       (specifier.startsWith("./") || specifier.startsWith("../")) &&
       !/\.[a-z]+$/i.test(specifier) &&
-      context.parentURL?.includes("/scripts/Yours/")
+      context.parentURL?.includes("/src/Yours/")
     ) {
       return next(`${specifier}.ts`, context)
     }
@@ -18,19 +18,19 @@ const hooks = registerHooks({
 })
 
 const { migrateCustomExercisesDatabase, migrateLocalTrainingDatabase } = await import(
-  "../scripts/Yours/data/schema.ts"
+  "../src/Yours/data/schema.ts"
 )
-const { LocalTrainingRepository } = await import("../scripts/Yours/data/training-repo.ts")
-const { CustomExerciseRepository } = await import("../scripts/Yours/data/exercise-repo.ts")
+const { LocalTrainingRepository } = await import("../src/Yours/data/training-repo.ts")
+const { CustomExerciseRepository } = await import("../src/Yours/data/exercise-repo.ts")
 const { createMemoryStore, PREF_KEYS, shouldBackupPreference } = await import(
-  "../scripts/Yours/transfer/preferences.ts"
+  "../src/Yours/transfer/preferences.ts"
 )
 const { activeDataDir, restoreLive, applyStagedRestoreIfPending, createBackupZip, stageRestoreBackup, validateExtractedBackup } =
-  await import("../scripts/Yours/transfer/backup-v1.ts")
-const { exportVault, importVaultInbox } = await import("../scripts/Yours/transfer/vault-v1.ts")
-const { runServerSync } = await import("../scripts/Yours/transfer/server-sync-v2.ts")
-const { L10N_MESSAGES } = await import("../scripts/Yours/l10n/messages.ts")
-const { WorkoutSessionController } = await import("../scripts/Yours/workout/session-controller.ts")
+  await import("../src/Yours/transfer/backup-v1.ts")
+const { exportVault, importVaultInbox } = await import("../src/Yours/transfer/vault-v1.ts")
+const { runServerSync } = await import("../src/Yours/transfer/server-sync-v2.ts")
+const { L10N_MESSAGES } = await import("../src/Yours/l10n/messages.ts")
+const { WorkoutSessionController } = await import("../src/Yours/workout/session-controller.ts")
 hooks.deregister()
 
 function createMemDb(path = ":memory:") {

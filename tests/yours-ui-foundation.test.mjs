@@ -4,7 +4,7 @@ import {
   BRAND_ICON_PNG_BASE64,
   getTabSvgCode,
   TAB_SVG_TEMPLATES,
-} from "../scripts/Yours/assets/icons.ts"
+} from "../src/Yours/assets/icons.ts"
 import {
   brandMarkRadius,
   DARK_PALETTE,
@@ -12,7 +12,7 @@ import {
   LIGHT_PALETTE,
   RADII,
   TYPOGRAPHY,
-} from "../scripts/Yours/ui/theme.ts"
+} from "../src/Yours/ui/theme.ts"
 
 test("theme tokens match Flutter redesign_theme.dart and yours_design_tokens.dart", () => {
   assert.equal(LIGHT_PALETTE.bg, "#FFFFFF")

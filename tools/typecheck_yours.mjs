@@ -1,4 +1,4 @@
-// Typechecks Scripting/scripts/Yours against the installed Scripting.app 3.3.0
+// Typechecks Scripting/src/Yours against the installed Scripting.app 3.3.0
 // bundled TypeScript compiler & official dts/ definitions (scripting.d.ts, global.d.ts).
 
 import fs from "node:fs"
@@ -8,7 +8,7 @@ import vm from "node:vm"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, "..")
-const yoursDir = path.join(repoRoot, "scripts", "Yours")
+const yoursDir = path.join(repoRoot, "src", "Yours")
 const kitJs = "/Applications/Scripting.app/Wrapper/Scripting.app/Frameworks/ScriptingKit.framework/scripting-js"
 const dtsDir = path.join(kitJs, "dts")
 

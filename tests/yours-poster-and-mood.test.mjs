@@ -10,7 +10,7 @@ import {
   MOOD_BURST_MAX_PARTICLES,
   pruneFinishedThrowParticles,
   spawnThrowBurst,
-} from "../scripts/Yours/ui/mood-burst-engine.ts"
+} from "../src/Yours/ui/mood-burst-engine.ts"
 import {
   movePosterCard,
   photoPlacement,
@@ -19,7 +19,7 @@ import {
   computePosterDragPos,
   posterStackSlotAt,
   resolvePosterDragTarget,
-} from "../scripts/Yours/ui/poster-stack-math.ts"
+} from "../src/Yours/ui/poster-stack-math.ts"
 
 test("restored metrics start dragging from the visible edge and keep the exported anchor", () => {
   const saved = { x: 14, bottom: 414 }

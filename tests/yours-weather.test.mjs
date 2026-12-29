@@ -6,7 +6,7 @@ import {
   skyColorForMood,
   skyFloorForMood,
   stepWeatherSim,
-} from "../scripts/Yours/ui/weather-engine.ts"
+} from "../src/Yours/ui/weather-engine.ts"
 
 test("weather palettes match Flutter weather_palette.dart light & dark tokens", () => {
   const light = getWeatherPalette(true)

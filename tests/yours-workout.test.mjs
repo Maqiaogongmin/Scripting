@@ -8,7 +8,7 @@ const hooks = registerHooks({
     if (
       (specifier.startsWith("./") || specifier.startsWith("../")) &&
       !/\.[a-z]+$/i.test(specifier) &&
-      context.parentURL?.includes("/scripts/Yours/")
+      context.parentURL?.includes("/src/Yours/")
     ) {
       return next(`${specifier}.ts`, context)
     }
@@ -16,12 +16,12 @@ const hooks = registerHooks({
   },
 })
 
-const { migrateLocalTrainingDatabase } = await import("../scripts/Yours/data/schema.ts")
-const { LocalTrainingRepository } = await import("../scripts/Yours/data/training-repo.ts")
-const { WorkoutSessionController } = await import("../scripts/Yours/workout/session-controller.ts")
-const { computeCardPose, resolveDeckDropIndex, deckPosition, deckLayers } = await import("../scripts/Yours/workout/deck.ts")
-const { computeScrubberGeometry } = await import("../scripts/Yours/workout/scrubber-geometry.ts")
-const { sheenStart, SHEEN_MS, adjustRestTimer, evaluateRestTimer, startRestTimer } = await import("../scripts/Yours/workout/rest-timer.ts")
+const { migrateLocalTrainingDatabase } = await import("../src/Yours/data/schema.ts")
+const { LocalTrainingRepository } = await import("../src/Yours/data/training-repo.ts")
+const { WorkoutSessionController } = await import("../src/Yours/workout/session-controller.ts")
+const { computeCardPose, resolveDeckDropIndex, deckPosition, deckLayers } = await import("../src/Yours/workout/deck.ts")
+const { computeScrubberGeometry } = await import("../src/Yours/workout/scrubber-geometry.ts")
+const { sheenStart, SHEEN_MS, adjustRestTimer, evaluateRestTimer, startRestTimer } = await import("../src/Yours/workout/rest-timer.ts")
 hooks.deregister()
 
 test("sheen follows the rest target without replay on remount", () => {

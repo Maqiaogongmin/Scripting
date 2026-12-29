@@ -7,7 +7,7 @@ const hooks = registerHooks({
     if (
       (specifier.startsWith("./") || specifier.startsWith("../")) &&
       !/\.[a-z]+$/i.test(specifier) &&
-      context.parentURL?.includes("/scripts/Yours/")
+      context.parentURL?.includes("/src/Yours/")
     ) {
       return next(`${specifier}.ts`, context)
     }
@@ -20,7 +20,7 @@ const {
   formatProfileSinceText,
   formatShortBackupTrailing,
   urlHostLabel,
-} = await import("../scripts/Yours/pages/profile-helpers.ts")
+} = await import("../src/Yours/pages/profile-helpers.ts")
 hooks.deregister()
 
 // Mirror pure formatYoursWholeNumber logic (rolling-number.tsx imports "scripting")

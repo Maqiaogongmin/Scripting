@@ -8,7 +8,7 @@ const hooks = registerHooks({
     if (
       (specifier.startsWith("./") || specifier.startsWith("../")) &&
       !/\.[a-z]+$/i.test(specifier) &&
-      context.parentURL?.includes("/scripts/Yours/")
+      context.parentURL?.includes("/src/Yours/")
     ) {
       return next(`${specifier}.ts`, context)
     }
@@ -16,10 +16,10 @@ const hooks = registerHooks({
   },
 })
 
-const { migrateCustomExercisesDatabase, migrateLocalTrainingDatabase } = await import("../scripts/Yours/data/schema.ts")
-const { LocalTrainingRepository } = await import("../scripts/Yours/data/training-repo.ts")
-const { CustomExerciseRepository } = await import("../scripts/Yours/data/exercise-repo.ts")
-const { EXERCISE_SEED_ITEMS } = await import("../scripts/Yours/assets/exercise-seed.ts")
+const { migrateCustomExercisesDatabase, migrateLocalTrainingDatabase } = await import("../src/Yours/data/schema.ts")
+const { LocalTrainingRepository } = await import("../src/Yours/data/training-repo.ts")
+const { CustomExerciseRepository } = await import("../src/Yours/data/exercise-repo.ts")
+const { EXERCISE_SEED_ITEMS } = await import("../src/Yours/assets/exercise-seed.ts")
 const {
   EXERCISE_BODY_PART_PRESETS,
   groupExercisesByBodyPart,
@@ -30,8 +30,8 @@ const {
   selectedExerciseBlocks,
   matchesExerciseQuery,
   splitHighlightRuns,
-} = await import("../scripts/Yours/data/exercise-identity.ts")
-const { volumeRangeStart } = await import("../scripts/Yours/data/stats.ts")
+} = await import("../src/Yours/data/exercise-identity.ts")
+const { volumeRangeStart } = await import("../src/Yours/data/stats.ts")
 hooks.deregister()
 
 test("picker distinguishes namesakes and targets only the last repeated block", () => {
