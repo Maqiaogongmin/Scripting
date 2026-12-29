@@ -281,7 +281,7 @@ export function HomePage({
                               return (
                                 <ZStack frame={{ width: viewW, height: sky + viewH }} offset={{ x: -inset, y: -sky }}>
                                   <YoursWeatherScene key={mood} mood={mood} light={palette.brightness === "light"}
-                                    paused={weatherPaused} ledgeTop={sky} ledgeInset={inset} />
+                                    paused={weatherPaused} ledgeTop={sky} heroHeight={heroHeight} ledgeInset={inset} />
                                 </ZStack>
                               )
                             }}

@@ -3,6 +3,7 @@
 
 import { Canvas, TimelineCanvas, useMemo, type CanvasProps } from "scripting"
 import type { WorkoutMood } from "../data/models"
+import { moodOrbit } from "./mood-orbit"
 import { moodPNG } from "../assets/mood"
 import {
   createWeatherSim,
@@ -49,6 +50,8 @@ const POSTER_EMO_SPECS = [
 function drawHeroMoodEmojis(
   ctx: Parameters<CanvasProps["draw"]>[0],
   w: number,
+  bottom: number,
+  height: number,
   t: number,
   moodImg: UIImage,
   poster: boolean,
@@ -59,11 +62,12 @@ function drawHeroMoodEmojis(
     const s = specs[k]
     const phase = k * 1.7
     const omega = (2 * Math.PI) / s.period
-    const size = s.size * scale
-    const dx = s.ax * Math.sin(t * omega + phase)
-    const y = s.y0 + s.ay * Math.cos(0.8 * t * omega + phase)
-    const cx = (poster ? (s.x0 + dx) * scale : s.x0 * (w / 390) + dx) + size / 2
-    const cy = (poster ? y * scale * 1.24 + 14 : y) + size / 2
+    const orbit = poster ? null : moodOrbit(w, height, k, s.size)
+    const size = orbit?.size ?? s.size * scale
+    const dx = Math.min(s.ax, orbit?.travel ?? s.ax) * Math.sin(t * omega + phase)
+    const dy = Math.min(s.ay, orbit?.travel ?? s.ay) * Math.cos(0.8 * t * omega + phase)
+    const cx = orbit ? orbit.x + dx : (s.x0 + dx) * scale + size / 2
+    const cy = orbit ? bottom - height + orbit.y + dy : (s.y0 + dy) * scale * 1.24 + 14 + size / 2
     const angle = ((6 * Math.PI) / 180) * Math.sin(0.6 * t * omega + phase)
     ctx.save()
     ctx.translate(cx, cy)
@@ -90,6 +94,8 @@ function drawWeatherScene(
   moodImg: UIImage | null,
   showMoodEmojis: boolean,
   poster: boolean,
+  ledgeTop: number,
+  heroHeight: number,
 ) {
   const { width: w, height: h } = size
   if (w <= 0 || h <= 0) return
@@ -114,7 +120,7 @@ function drawWeatherScene(
   // 2. Render 5 Lissajous-floating mood emojis behind the glass day card at 60fps
   if (showMoodEmojis && moodImg) {
     ctx.globalAlpha = 1
-    drawHeroMoodEmojis(ctx, w, sim.age, moodImg, poster)
+    drawHeroMoodEmojis(ctx, w, ledgeTop, Math.min(heroHeight, ledgeTop), sim.age, moodImg, poster)
   }
 
   // 3. Scene-specific particles & ledge interaction
@@ -370,6 +376,7 @@ export function YoursWeatherScene({
   poster = false,
   showMoodEmojis = true,
   ledgeTop = 186,
+  heroHeight = ledgeTop,
   ledgeInset = 16,
   ledgeRadius = 28,
 }: {
@@ -379,6 +386,7 @@ export function YoursWeatherScene({
   poster?: boolean
   showMoodEmojis?: boolean
   ledgeTop?: number
+  heroHeight?: number
   ledgeInset?: number
   ledgeRadius?: number
 }) {
@@ -413,7 +421,7 @@ export function YoursWeatherScene({
               sim.age = 2.6
             }
           }
-          drawWeatherScene(ctx, size, sim, light, ledge, moodImg, showMoodEmojis, poster)
+          drawWeatherScene(ctx, size, sim, light, ledge, moodImg, showMoodEmojis, poster, ledgeTop, heroHeight)
         }}
       />
     )
@@ -434,7 +442,7 @@ export function YoursWeatherScene({
           }
         }
         stepWeatherSim(sim, dt, size.width, size.height, ledge)
-        drawWeatherScene(ctx, size, sim, light, ledge, moodImg, showMoodEmojis, poster)
+        drawWeatherScene(ctx, size, sim, light, ledge, moodImg, showMoodEmojis, poster, ledgeTop, heroHeight)
       }}
     />
   )
