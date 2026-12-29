@@ -150,6 +150,7 @@ export function ExerciseLibraryPage({
   onChanged?: () => Promise<void>
 }) {
   const [query, setQuery] = useState("")
+  const [searchFolds, setSearchFolds] = useState<string[]>([])
   const [expandedPart, setExpandedPart] = useState<string | null>(null)
   const [highlightId, setHighlightId] = useState<number | null>(null)
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -171,6 +172,7 @@ export function ExerciseLibraryPage({
     }
   }, [lastSavedEvent?.token])
 
+  useEffect(() => { setSearchFolds([]) }, [query])
   const trimmedQuery = query.trim()
   const isSearching = trimmedQuery.length > 0
   const groups = groupExercisesByPart(exercises, trimmedQuery, locale)
@@ -299,7 +301,7 @@ export function ExerciseLibraryPage({
             overlay={<CardBorderOverlay radius={24} color={palette.border} />}
           >
             {groups.map((group, gi) => {
-              const isOpen = isSearching || expandedPart === group.partKey
+              const isOpen = isSearching ? !searchFolds.includes(group.partKey) : expandedPart === group.partKey
               const partLabel =
                 group.partKey.length === 0
                   ? t(locale, "exerciseUncategorized")
@@ -315,8 +317,12 @@ export function ExerciseLibraryPage({
                   {/* _PartSection header */}
                   <Button
                     action={() => {
-                      if (isSearching) return
                       HapticFeedback.selection()
+                      if (isSearching) {
+                        setSearchFolds(prev => prev.includes(group.partKey)
+                          ? prev.filter(key => key !== group.partKey) : [...prev, group.partKey])
+                        return
+                      }
                       setExpandedPart((prev) => (prev === group.partKey ? null : group.partKey))
                     }}
                     buttonStyle="plain"
@@ -326,7 +332,7 @@ export function ExerciseLibraryPage({
                       spacing={0}
                       padding={{ horizontal: 18 }}
                       frame={{ maxWidth: "infinity", height: 54 }}
-                      background="rgba(0, 0, 0, 0.001)"
+                      contentShape="rect"
                     >
                       <Text
                         font={16}

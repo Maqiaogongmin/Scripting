@@ -817,16 +817,15 @@ function PlanDetailView({
                     overlay={<CardBorderOverlay radius={24} color={palette.border} />}
                   >
                     {/* Week Header */}
-                    <HStack
-                      spacing={6}
-                      padding={{ vertical: 2 }}
-                      frame={{ maxWidth: "infinity" }}
-                      onTapGesture={() => toggleWeekFold(week)}
-                    >
-                      <Text font={17} fontWeight="heavy" foregroundStyle={palette.fg}>
-                        {t(locale, "planWeek", { week })}
-                      </Text>
-                      <Spacer />
+                    <HStack spacing={0} frame={{ maxWidth: "infinity" }}>
+                      <Button buttonStyle="plain" action={() => toggleWeekFold(week)}>
+                        <HStack frame={{ maxWidth: "infinity", minHeight: 44 }} contentShape="rect">
+                          <Text font={17} fontWeight="heavy" foregroundStyle={palette.fg}>
+                            {t(locale, "planWeek", { week })}
+                          </Text>
+                          <Spacer />
+                        </HStack>
+                      </Button>
                       <Button
                         action={async () => {
                           HapticFeedback.selection()
@@ -843,7 +842,7 @@ function PlanDetailView({
                         }}
                         buttonStyle="plain"
                       >
-                        <ZStack frame={{ width: 36, height: 36 }}>
+                        <ZStack frame={{ width: 44, height: 44 }} contentShape="rect">
                           <Image
                             systemName={isCompleted ? "checkmark.circle.fill" : "circle"}
                             font={21}
@@ -851,12 +850,16 @@ function PlanDetailView({
                           />
                         </ZStack>
                       </Button>
-                      <Image
-                        systemName={isCollapsed ? "chevron.down" : "chevron.up"}
-                        font={14}
-                        fontWeight="semibold"
-                        foregroundStyle={palette.muted}
-                      />
+                      <Button buttonStyle="plain" action={() => toggleWeekFold(week)}>
+                        <Image
+                          systemName={isCollapsed ? "chevron.down" : "chevron.up"}
+                          font={14}
+                          fontWeight="semibold"
+                          foregroundStyle={palette.muted}
+                          frame={{ width: 36, height: 44 }}
+                          contentShape="rect"
+                        />
+                      </Button>
                     </HStack>
 
                     {/* Day tiles */}

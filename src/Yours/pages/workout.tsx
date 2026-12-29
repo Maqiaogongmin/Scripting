@@ -20,7 +20,6 @@ import {
   VStack,
   ZStack,
   useEffect,
-  useRef,
   useState,
   type Color,
 } from "scripting"
@@ -52,7 +51,6 @@ import {
   computeCardPose,
   deckPosition,
   deckLayers,
-  DECK_SUCCESS_DWELL_MS,
   resolveDeckDropIndex,
 } from "../workout/deck"
 import type { GymSetCardViewModel, WorkoutSessionController } from "../workout/session-controller"
@@ -139,20 +137,6 @@ function SheetShell({
   )
 }
 
-function FreeClock({ controller, action, set, locale }: {
-  controller: WorkoutSessionController; action: number; set: number; locale: AppLocale
-}) {
-  const seconds = controller.freeSeconds(action, set)
-  useClock(seconds != null)
-  return seconds == null ? (
-    <Button title={uiText(locale, "开始计时", "Start timer", "計測開始")} buttonStyle="borderless"
-      action={() => controller.startFreeClock(action, set)} />
-  ) : (
-    <Button title={`${formatDuration(seconds)} · ${uiText(locale, "停止并填入", "Stop and fill", "停止して入力")}`}
-      buttonStyle="borderless" action={() => { void controller.stopFreeClock(action, set) }} />
-  )
-}
-
 function ElapsedClock({ controller, palette }: { controller: WorkoutSessionController; palette: YoursPalette }) {
   useClock(!controller.finished)
   return (
@@ -193,18 +177,7 @@ export function WorkoutModePage({
   const [finishNote, setFinishNote] = useState(controller.session?.note ?? "")
   const [finishing, setFinishing] = useState(false)
   const [finishError, setFinishError] = useState<string | null>(null)
-  const [successFlash, setSuccessFlash] = useState(false)
-  const dwellTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const burst = useMoodBurstController(reduceMotion)
-
-  useEffect(() => {
-    return () => {
-      if (dwellTimerRef.current) {
-        clearTimeout(dwellTimerRef.current)
-        dwellTimerRef.current = null
-      }
-    }
-  }, [])
 
   const deadline = controller.restTimer.active && !controller.finished ? controller.restTimer.deadlineMs : null
   useEffect(() => {
@@ -318,28 +291,13 @@ export function WorkoutModePage({
   }
 
   async function handleSubmit() {
-    if (!currentCard || successFlash) return
+    if (!currentCard || controller.saving) return
     const res = await controller.submitSet(currentCard.exerciseIndex, currentCard.setIndex)
     if (!res.ok) {
       setTick((n) => n + 1)
       return
     }
     HapticFeedback.lightImpact()
-    if (!res.isUpdate && !res.finishedNow && res.targetFlat != null) {
-      if (reduceMotion) {
-        controller.advanceToFlat(res.targetFlat)
-      } else {
-        setSuccessFlash(true)
-        if (dwellTimerRef.current) clearTimeout(dwellTimerRef.current)
-        const targetFlat = res.targetFlat
-        dwellTimerRef.current = setTimeout(() => {
-          dwellTimerRef.current = null
-          setSuccessFlash(false)
-          controller.advanceToFlat(targetFlat)
-          setTick((n) => n + 1)
-        }, DECK_SUCCESS_DWELL_MS)
-      }
-    }
     setTick((n) => n + 1)
   }
 
@@ -457,9 +415,6 @@ export function WorkoutModePage({
             }}
           />
 
-          {editable && card.isFreeRecord && !card.isDone ? (
-            <FreeClock controller={controller} action={card.exerciseIndex} set={card.setIndex} locale={locale} />
-          ) : null}
           {card.isFreeRecord ? (
             <YoursWorkoutStepperField
               label={t(locale, "workoutElapsed")}
@@ -527,7 +482,7 @@ export function WorkoutModePage({
     )
   }
 
-  const primaryTone: "accent" | "edit" = currentCard?.isDone && !successFlash ? "edit" : "accent"
+  const primaryTone: "accent" | "edit" = currentCard?.isDone ? "edit" : "accent"
   const primaryLabel = controller.saving
     ? t(locale, "homeSaving")
     : currentCard?.isDone
@@ -572,7 +527,7 @@ export function WorkoutModePage({
         const parallaxDx = (currentIdx - effectivePos) * 70
         const previewIndex = Math.max(0, Math.min(cards.length - 1, Math.round(effectivePos)))
         const settled = dragX === 0 && scrubPos == null
-        const interactive = !successFlash && !controller.saving
+  const interactive = !controller.saving
 
         return (
           <ZStack
@@ -972,7 +927,7 @@ export function WorkoutModePage({
                       <YoursWorkoutPrimaryButton
                         label={primaryLabel}
                         tone={primaryTone}
-                        enabled={!controller.saving && !successFlash}
+                      enabled={!controller.saving}
                         palette={palette}
                         onPressed={() => void handleSubmit()}
                       />

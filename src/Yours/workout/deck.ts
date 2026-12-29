@@ -98,7 +98,6 @@ export function statusOfFlat(
 
 export const DECK_DRAG_WIDTH_RATIO = 0.85
 export const DECK_VELOCITY_THRESHOLD = 400 // pt/s
-export const DECK_SUCCESS_DWELL_MS = 260
 
 /**
  * Computes continuous fractional progress from drag translation.

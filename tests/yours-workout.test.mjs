@@ -142,7 +142,7 @@ test("history commits edits and backfill together, preserving dates, IDs and del
   assert.equal(await repo.countPendingSyncEvents(), before + 6)
 })
 
-test("free clock survives card switches, stops into a draft and submits running time", async () => {
+test("manual duration survives card switches and is not overwritten by elapsed time", async () => {
   const adapter = createDb()
   await migrateLocalTrainingDatabase(adapter)
   const repo = new LocalTrainingRepository(adapter, () => "dev-test")
@@ -157,25 +157,14 @@ test("free clock survives card switches, stops into a draft and submits running 
   let now = 0
   const ctrl = new WorkoutSessionController({ repo, nowMs: () => now })
   ctrl.load(session, [], [])
-  assert.equal(ctrl.freeSeconds(0, 1), null)
-  ctrl.startFreeClock(0, 1)
-  now = 3300
-  ctrl.startFreeClock(0, 1)
-  ctrl.jumpToFlat(1)
-  ctrl.startFreeClock(1, 1)
-  assert.equal(ctrl.freeSeconds(1, 1), null)
-  now = 42700
-  ctrl.jumpToFlat(0)
-  await ctrl.stopFreeClock(0, 1)
-  assert.equal((await repo.getDraftsForSession(session.id))[0].durationText, "42")
-  ctrl.startFreeClock(0, 1)
   await ctrl.updateDraft(0, 1, { durationText: "76" })
-  assert.equal(ctrl.freeSeconds(0, 1), null)
-  ctrl.startFreeClock(0, 1)
+  ctrl.jumpToFlat(1)
   now += 87000
+  ctrl.jumpToFlat(0)
+  assert.equal((await repo.getDraftsForSession(session.id))[0].durationText, "76")
   assert.ok((await ctrl.submitSet(0, 1)).ok)
-  assert.equal(ctrl.logs[0].actualDurationSeconds, 87)
-  assert.equal(ctrl.freeSeconds(0, 1), null)
+  assert.equal(ctrl.logs[0].actualDurationSeconds, 76)
+  assert.equal(ctrl.flatIndex, 1)
 })
 
 test("month records use local leap-day boundaries; weather skips future and empty finished sessions", async () => {
@@ -250,7 +239,11 @@ test("Section 4.1 canonical scenario: Bench x2, Free x1, Bench x1 with drafts, w
 
   let clockMs = 1_700_000_000_000
   let hapticFires = 0
+  const savedFrames = []
   const ctrl = new WorkoutSessionController({
+    onChange: () => {
+      if (ctrl.logs.length) savedFrames.push([ctrl.flatIndex, ctrl.restTimer.targetFlat])
+    },
     repo,
     nowMs: () => clockMs,
     onRestOvertimeHaptic: () => { hapticFires += 1 },
@@ -264,7 +257,7 @@ test("Section 4.1 canonical scenario: Bench x2, Free x1, Bench x1 with drafts, w
   assert.equal(r1.ok, true)
   assert.equal(r1.targetFlat, 1) // points to action 0, set 2
   assert.equal(ctrl.restTimer.active, true)
-  ctrl.advanceToFlat(r1.targetFlat)
+  assert.deepEqual(savedFrames, [[1, 1]])
 
   // 2. Type half-typed decimal in set 2 draft and swipe away without completing
   await ctrl.updateDraft(0, 2, { weightText: "62." })
@@ -352,7 +345,7 @@ test("Section 4.1 canonical scenario: Bench x2, Free x1, Bench x1 with drafts, w
   assert.equal(hapticFires, 0)
 })
 
-test("replacement rolls back, rejects double taps and remaps rest without leaking free clocks", async () => {
+test("replacement rolls back, rejects double taps and remaps rest", async () => {
   const db = createDb()
   await migrateLocalTrainingDatabase(db)
   const repo = new LocalTrainingRepository(db, () => "dev-test")
@@ -366,14 +359,12 @@ test("replacement rolls back, rejects double taps and remaps rest without leakin
   ctrl.load(session, [], [])
   ctrl.jumpToFlat(1)
   await ctrl.updateDraft(0, 2, { note: "保留" })
-  ctrl.startFreeClock(0, 2)
   ctrl.restTimer = startRestTimer(1000, 60, 4, null)
   const replacement = { name: "卷腹", targetSets: 1 }
   await db.execute(`CREATE TRIGGER block_replace BEFORE DELETE ON local_workout_set_drafts BEGIN SELECT RAISE(ABORT, 'blocked'); END`)
   assert.equal(await ctrl.replaceAction(0, replacement), false)
   assert.match(ctrl.lastError, /blocked/)
   assert.equal((await repo.getSession(session.id)).actionsSnapshot[0].exerciseName, "平板支撑")
-  assert.equal(ctrl.freeSeconds(0, 2), 0)
   assert.equal(ctrl.restTimer.targetFlat, 4)
   assert.equal(ctrl.drafts.size, 1)
   await db.execute('DROP TRIGGER block_replace')
@@ -381,7 +372,7 @@ test("replacement rolls back, rejects double taps and remaps rest without leakin
   assert.equal(await ctrl.replaceAction(0, { name: "重复" }), false)
   assert.equal(await first, true)
   assert.equal(ctrl.lastError, null)
-  assert.equal(ctrl.freeSeconds(0, 2), null)
+  assert.equal(ctrl.drafts.size, 0)
   assert.equal(ctrl.expectedFlat, 2)
   assert.equal(ctrl.restTimer.deadlineMs, 61000)
   assert.deepEqual(ctrl.flatSets[ctrl.restTimer.targetFlat], { exerciseIndex: 1, setIndex: 2 })

@@ -663,45 +663,33 @@ export function YoursWorkoutScrubber({
   )
 }
 
-function drawWaveCapAndCrest(
+// Match Flutter's _WaveFrostClipper: the wave clips the blur and tint together.
+function drawFrostMask(
   ctx: Parameters<CanvasProps["draw"]>[0],
-  size: { width: number; height: number },
+  { width, height }: { width: number; height: number },
   level: number,
   time: number,
-  light: boolean,
   flat: boolean,
 ) {
-  const { width: w, height: h } = size
-  if (w <= 0 || h <= 0) return
-  const lvl = Math.max(0, Math.min(1, level))
-  if (lvl <= 0.001 || lvl >= 0.999) return
-
-  const amp = 4.5
-  const top = h * (1 - lvl) - 2 * amp
-  const phase = ((time / 2.6) % 1) * 2 * Math.PI
-  const y = (x: number) => flat ? top : top + amp * Math.sin(x * (2 * Math.PI / 90) + phase)
-
-  // Stroke the open crest, then close the same path into the frost mask.
-  ctx.beginPath()
-  ctx.moveTo(0, y(0))
-  if (!flat) {
-    for (let x = 3; x < w; x += 3) ctx.lineTo(x, y(x))
+  if (level <= 0.001 || width <= 0 || height <= 0) return
+  ctx.fillStyle = "#FFFFFF"
+  const top = height * (1 - level) - 9
+  if (flat || level >= 0.999) {
+    const y = level >= 0.999 ? 0 : Math.max(0, top)
+    ctx.fillRect(0, y, width, height - y)
+    return
   }
-  ctx.lineTo(w, y(w))
-  ctx.strokeStyle = light ? "rgba(255, 255, 255, 0.92)" : "rgba(255, 255, 255, 0.45)"
-  ctx.lineWidth = 2
-  ctx.stroke()
-  ctx.lineTo(w, top + 4 * amp)
-  ctx.lineTo(0, top + 4 * amp)
+  const phase = (time / 2.6) % 1
+  const y = (x: number) => top + 4.5 * Math.sin((x / 90 + phase) * 2 * Math.PI)
+  ctx.beginPath()
+  ctx.moveTo(0, height)
+  for (let x = 0; x < width; x += 3) ctx.lineTo(x, y(x))
+  ctx.lineTo(width, y(width))
+  ctx.lineTo(width, height)
   ctx.closePath()
-  ctx.fillStyle = light ? "rgba(255, 250, 242, 0.72)" : "rgba(36, 36, 49, 0.68)"
   ctx.fill()
 }
 
-/**
- * Real Gaussian-blurred card duplicate clipped via bottom-aligned Rectangle mask
- * plus a direct 60fps TimelineCanvas wave cap and meniscus highlight.
- */
 export function YoursWorkoutRestFrostLayer({
   restTimer,
   cardWidth,
@@ -717,65 +705,32 @@ export function YoursWorkoutRestFrostLayer({
   reduceMotion: boolean
   blurredCardContent: VirtualNode
 }) {
-  useClock(true, MASK_UPDATE_MS)
+  useClock(reduceMotion, MASK_UPDATE_MS)
   const light = palette.brightness === "light"
-  const clampedFrac = remainingLevel(restTimer)
-
+  const frame = { width: cardWidth, height: cardHeight }
+  const mask = reduceMotion ? (
+    <Canvas
+      opaque={false}
+      frame={frame}
+      draw={(ctx, size) => drawFrostMask(ctx, size, remainingLevel(restTimer), 0, true)}
+    />
+  ) : (
+    <TimelineCanvas
+      opaque={false}
+      frame={frame}
+      draw={(ctx, size, time) => drawFrostMask(ctx, size, remainingLevel(restTimer), time, false)}
+    />
+  )
   return (
-    <ZStack
-      frame={{ width: cardWidth, height: cardHeight }}
-      allowsHitTesting={false}
-    >
-      {/* Gaussian-blurred card duplicate + frost veil clipped by officially supported Rectangle mask */}
-      <ZStack
-        frame={{ width: cardWidth, height: cardHeight }}
-        allowsHitTesting={false}
-        mask={{
-          alignment: "bottom",
-          content: (
-            <Rectangle
-              frame={{
-                width: cardWidth,
-                height: Math.max(0, Math.min(cardHeight, cardHeight * clampedFrac)),
-              }}
-            />
-          ),
-        }}
-      >
-        <Rectangle
-          fill={light ? "#FFFDF9" : "#242431"}
-          frame={{ width: cardWidth, height: cardHeight }}
-        />
-        <ZStack
-          frame={{ width: cardWidth, height: cardHeight }}
-          blur={{ radius: 11, opaque: false }}
-        >
-          {blurredCardContent}
-        </ZStack>
-        <Rectangle
-          fill={light ? "rgba(255, 250, 242, 0.42)" : "rgba(36, 36, 49, 0.42)"}
-          frame={{ width: cardWidth, height: cardHeight }}
-        />
+    <ZStack frame={frame} allowsHitTesting={false} mask={mask}>
+      <ZStack frame={frame} blur={{ radius: 9, opaque: false }} saturation={light ? 1.2 : 1.35}>
+        <Rectangle fill={light ? "#FAEFE6" : "#292832"} frame={frame} />
+        {blurredCardContent}
       </ZStack>
-
-      {/* Direct 60fps wave cap & meniscus shimmer (never inside mask) */}
-      {reduceMotion ? (
-        <Canvas
-          opaque={false}
-          allowsHitTesting={false}
-          frame={{ width: cardWidth, height: cardHeight }}
-          draw={(ctx, size) => drawWaveCapAndCrest(ctx, size, clampedFrac, 0, light, true)}
-        />
-      ) : (
-        <TimelineCanvas
-          opaque={false}
-          allowsHitTesting={false}
-          frame={{ width: cardWidth, height: cardHeight }}
-          draw={(ctx, size, time) =>
-            drawWaveCapAndCrest(ctx, size, remainingLevel(restTimer), time, light, false)
-          }
-        />
-      )}
+      <Rectangle
+        fill={light ? "rgba(255, 255, 255, 0.502)" : "rgba(36, 36, 49, 0.322)"}
+        frame={frame}
+      />
     </ZStack>
   )
 }

@@ -22,7 +22,7 @@ import {
   useEffect,
 } from "scripting"
 import { PageScroll } from "../ui/page-scroll"
-import type { CustomExercise, DailyTrainingRecord, SessionWithLogs, WorkoutMood } from "../data/models"
+import type { DailyTrainingRecord, SessionWithLogs, WorkoutMood } from "../data/models"
 import { formatLocalDateKey } from "../data/models"
 import { formatVolume } from "../data/stats"
 import type { HistoryChange, LocalTrainingRepository } from "../data/training-repo"
@@ -32,7 +32,6 @@ import { MoodBurstOverlay, useMoodBurstController, YoursMoodPicker } from "../ui
 import { SharePosterSheet } from "../ui/share-poster"
 import { cardSurface, LAYOUT, TYPOGRAPHY, type YoursPalette } from "../ui/theme"
 import { YoursWeatherScene } from "../ui/weather-scene"
-import { ExercisePickerView } from "./exercises"
 
 const CALENDAR_COLUMNS = Array.from({ length: 7 }, () => ({
   size: { type: "flexible" as const, min: 0, max: "infinity" as const },
@@ -58,7 +57,6 @@ export function HomePage({
   showCalendar,
   onToggleShowCalendar,
   repo,
-  exercises,
   locale,
   palette,
   weatherPaused,
@@ -74,7 +72,6 @@ export function HomePage({
   showCalendar: boolean
   onToggleShowCalendar: (show: boolean) => void
   repo: LocalTrainingRepository
-  exercises: CustomExercise[]
   locale: AppLocale
   palette: YoursPalette
   weatherPaused: boolean
@@ -164,7 +161,6 @@ export function HomePage({
         key={selectedDateKey}
         dateKey={selectedDateKey}
         repo={repo}
-        exercises={exercises}
         locale={locale}
         palette={palette}
         record={record}
@@ -603,7 +599,6 @@ function RecordPage({
   paused,
   dateKey,
   repo,
-  exercises,
   locale,
   palette,
   record,
@@ -615,7 +610,6 @@ function RecordPage({
   paused: boolean
   dateKey: string
   repo: LocalTrainingRepository
-  exercises: CustomExercise[]
   locale: AppLocale
   palette: YoursPalette
   record: DailyTrainingRecord | null
@@ -672,7 +666,6 @@ function RecordPage({
       dateKey={dateKey}
       sessions={sessions}
       repo={repo}
-      exercises={exercises}
       locale={locale}
       palette={palette}
       onClose={onClose}
@@ -719,7 +712,6 @@ function WorkoutRecordDetailView({
   dateKey,
   sessions,
   repo,
-  exercises,
   locale,
   palette,
   onClose,
@@ -730,17 +722,14 @@ function WorkoutRecordDetailView({
   dateKey: string
   sessions: SessionWithLogs[]
   repo: LocalTrainingRepository
-  exercises: CustomExercise[]
   locale: AppLocale
   palette: YoursPalette
   onClose: () => void
   onOpenPoster?: () => void
   onChanged: () => Promise<void>
 }) {
-  const [backfillSessionId, setBackfillSessionId] = useState<number | null>(null)
-  const [pending, setPending] = useState<HistoryChange["logs"]>([])
   const [failure, setFailure] = useState("")
-  const [lock] = useState(() => ({ busy: false, next: -1 }))
+  const [lock] = useState(() => ({ busy: false }))
   const [saving, setSaving] = useState(false)
   const [sessionDrafts, setSessionDrafts] = useState<Record<number, SessionEditDraft>>({})
   const [logDrafts, setLogDrafts] = useState<Record<number, LogEditDraft>>({})
@@ -815,8 +804,8 @@ function WorkoutRecordDetailView({
             mood: sd.mood,
           }
         }
-        for (const log of [...logs, ...pending.filter(l => l.sessionId === session.id)]) {
-          if (log.id > 0 && !logDrafts[log.id]) continue
+        for (const log of logs) {
+          if (!logDrafts[log.id]) continue
           const ld = getLogDraft(log)
           const number = (text: string, decimal = false) => {
             const v = text.trim()
@@ -827,7 +816,6 @@ function WorkoutRecordDetailView({
             return Number(v)
           }
           const weight = number(ld.weight, true), reps = number(ld.reps), duration = number(ld.duration)
-          if (log.id < 0 && !reps) throw new Error(`${log.exerciseName}: ${uiText(locale, "请填写次数", "Enter reps", "回数を入力してください")}`)
           change.logs.push({ ...log, weight: weight ?? 0, reps: reps ?? 0, durationSeconds: duration ?? 0,
             actualWeight: weight, actualReps: log.recordMode === "free" ? null : reps,
             actualDurationSeconds: log.recordMode === "free" ? duration : null,
@@ -836,7 +824,6 @@ function WorkoutRecordDetailView({
         if (change.meta || change.logs.length) changes.push(change)
       }
       await repo.saveHistory(changes)
-      setPending([])
       setSessionDrafts({})
       setLogDrafts({})
       HapticFeedback.lightImpact()
@@ -847,45 +834,6 @@ function WorkoutRecordDetailView({
       lock.busy = false
       setSaving(false)
     }
-  }
-
-  if (backfillSessionId != null) {
-    const target = sessions.find((s) => s.session.id === backfillSessionId)
-    return (
-      <ExercisePickerView
-        title={uiText(locale, "补录动作", "Backfill Exercise", "種目を追加記録")}
-        exercises={exercises}
-        locale={locale}
-        palette={palette}
-        onCancel={() => setBackfillSessionId(null)}
-        onPick={async (ex) => {
-          if (target) {
-            const id = lock.next--
-            setPending(prev => [...prev, {
-              id, syncId: "", remoteId: null, rir: null, hasActualValues: true,
-              syncStatus: "pending", createdAt: target.session.startedAt,
-              sessionId: target.session.id,
-              routineId: target.session.routineId,
-              dayId: target.session.dayId,
-              exerciseName: ex.chineseName || ex.englishName,
-              actionIndex: id,
-              setIndex: 1,
-              recordMode: "standard",
-              weight: 0,
-              reps: 0,
-              durationSeconds: 0,
-              actualWeight: null,
-              actualReps: null,
-              actualDurationSeconds: null,
-              restSeconds: null,
-              note: "",
-              noteEdited: false,
-            }])
-          }
-          setBackfillSessionId(null)
-        }}
-      />
-    )
   }
 
   const [, mStr, dStr] = dateKey.split("-")
@@ -955,9 +903,8 @@ function WorkoutRecordDetailView({
             bottom: 36,
           }}
         >
-          {sessions.map(({ session, logs: saved }) => {
+          {sessions.map(({ session, logs }) => {
             if (session.endedAt == null) return <Text key={session.id} foregroundStyle={palette.muted}>{uiText(locale, "进行中的训练请返回训练页修改", "Edit ongoing sessions in Workout", "進行中の記録はトレーニング画面で編集してください")}</Text>
-            const logs = [...saved, ...pending.filter(l => l.sessionId === session.id)]
             const sd = getSessionDraft(session)
             const groups: { key: string; name: string; logs: typeof logs }[] = []
             for (const log of logs) {
@@ -1108,9 +1055,9 @@ function WorkoutRecordDetailView({
                     <Text font={13} foregroundStyle={palette.muted}>
                       {uiText(
                         locale,
-                        "该场次暂无组记录，可选择动作补录。",
-                        "No sets logged yet. Pick an exercise to backfill.",
-                        "まだセット記録がありません。種目を選んで追加できます。",
+                        "该场次暂无组记录。",
+                        "No sets logged yet.",
+                        "まだセット記録がありません。",
                       )}
                     </Text>
 
@@ -1298,8 +1245,6 @@ function WorkoutRecordDetailView({
                                 <Spacer />
                               </HStack>
 
-                              {log.id < 0 ? <Button title={uiText(locale, "取消补录", "Discard new set", "追加を取り消す")}
-                                action={() => setPending(prev => prev.filter(l => l.id !== log.id))} /> : null}
                               <TextField
                                 title={uiText(locale, "备注", "Note", "メモ")}
                                 prompt={uiText(locale, "备注", "Note", "メモ")}
@@ -1316,8 +1261,6 @@ function WorkoutRecordDetailView({
                   </VStack>
                 )}
 
-                <Button title={uiText(locale, "选择动作补录", "Pick Exercise to Backfill", "種目を選んで追加")}
-                  action={() => setBackfillSessionId(session.id)} buttonStyle="bordered" />
                 <VStack padding={{ top: 10 }} frame={{ maxWidth: "infinity" }}>
                   <YoursHoldButton
                     title={uiText(locale, "按住删除此场次", "Hold to Delete Session", "長押しでこの記録を削除")}
@@ -1329,7 +1272,6 @@ function WorkoutRecordDetailView({
                       setFailure("")
                       try {
                         await repo.deleteSession(session.id)
-                        setPending(prev => prev.filter(l => l.sessionId !== session.id))
                         await onChanged()
                       } catch (err) {
                         setFailure(String(err))

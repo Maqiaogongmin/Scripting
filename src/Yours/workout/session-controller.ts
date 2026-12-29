@@ -95,7 +95,6 @@ export class WorkoutSessionController {
   saving = false
   lastError: string | null = null
 
-  private readonly freeStarts = new Map<string, number>()
   private expectedFlatState: number | null = null
   restTimer: RestTimerState = createIdleRestTimer()
 
@@ -111,7 +110,6 @@ export class WorkoutSessionController {
   }
 
   load(session: WorkoutSession, logs: WorkoutLog[], drafts: WorkoutSetDraft[]): void {
-    this.freeStarts.clear()
     this.session = session
     this.actions = session.actionsSnapshot.map((a) => ({ ...a }))
     this.logs = [...logs]
@@ -280,30 +278,6 @@ export class WorkoutSessionController {
     return true
   }
 
-  freeSeconds(actionIndex: number, setIndex: number): number | null {
-    const start = this.freeStarts.get(draftKey(actionIndex, setIndex))
-    return start == null ? null : Math.max(0, Math.floor((this.nowMs() - start) / 1000))
-  }
-
-  startFreeClock(actionIndex: number, setIndex: number): void {
-    if (!this.isActive || this.saving || this.exerciseIndex !== actionIndex || this.setIndex !== setIndex ||
-        this.actions[actionIndex]?.recordMode !== "free" || this.getSavedLog(actionIndex, setIndex) ||
-        this.freeSeconds(actionIndex, setIndex) != null) return
-    this.freeStarts.set(draftKey(actionIndex, setIndex), this.nowMs())
-    this.emit()
-  }
-
-  async stopFreeClock(actionIndex: number, setIndex: number): Promise<void> {
-    const seconds = this.freeSeconds(actionIndex, setIndex)
-    if (seconds == null || this.saving) return
-    try {
-      await this.updateDraft(actionIndex, setIndex, { durationText: String(seconds) })
-    } catch (err) {
-      this.lastError = String(err)
-      this.emit()
-    }
-  }
-
   private noteWrites = Promise.resolve()
 
   async saveNote(actionIndex: number, setIndex: number): Promise<boolean> {
@@ -351,7 +325,6 @@ export class WorkoutSessionController {
       noteEdited: patch.noteEdited !== undefined ? patch.noteEdited : current.noteEdited,
       updatedAt: Math.floor(this.nowMs() / 1000),
     }
-    if (patch.durationText !== undefined) this.freeStarts.delete(draftKey(actionIndex, setIndex))
     this.drafts.set(draftKey(actionIndex, setIndex), next)
     this.emit()
     if (patch.noteText === undefined) {
@@ -392,8 +365,6 @@ export class WorkoutSessionController {
     const inputs: SetInputValues = { ...base, ...overrideInputs }
     const mode = normalizeRecordMode(action.recordMode)
 
-    const timed = this.freeSeconds(actionIndex, setIndex)
-    if (timed != null && overrideInputs?.durationText === undefined) inputs.durationText = String(timed)
     const actualWeight = parseOptionalNumber(inputs.weightText)
     const actualReps = mode === "free" ? null : parseOptionalInt(inputs.repsText)
     const actualDurationSeconds = mode === "free" ? parseOptionalInt(inputs.durationText) : null
@@ -439,7 +410,6 @@ export class WorkoutSessionController {
       )
       if (idx >= 0) this.logs[idx] = saved
       else this.logs.push(saved)
-      this.freeStarts.delete(draftKey(actionIndex, setIndex))
       this.drafts.delete(draftKey(actionIndex, setIndex))
 
       if (isUpdate) {
@@ -456,7 +426,10 @@ export class WorkoutSessionController {
       }
 
       this.finished = false
+      // Publish the next card and its rest timer together, never the completed card in between.
       this.expectedFlatState = nextFlat
+      this.exerciseIndex = this.flatSets[nextFlat].exerciseIndex
+      this.setIndex = this.flatSets[nextFlat].setIndex
       if (restSeconds != null && restSeconds > 0) {
         this.restTimer = startRestTimer(this.nowMs(), restSeconds, nextFlat, saved.id)
       } else {
@@ -470,19 +443,6 @@ export class WorkoutSessionController {
       this.saving = false
       this.emit()
     }
-  }
-
-  /**
-   * Moves the cursor to the target flat set after the 260ms success dwell.
-   * Persistence never depends on this being called.
-   */
-  advanceToFlat(targetFlat: number): void {
-    const ref = this.flatSets[targetFlat]
-    if (!ref) return
-    this.finished = false
-    this.exerciseIndex = ref.exerciseIndex
-    this.setIndex = ref.setIndex
-    this.emit()
   }
 
   async undoSet(actionIndex: number, setIndex: number): Promise<void> {
@@ -640,10 +600,8 @@ export class WorkoutSessionController {
       actionsSnapshot: updatedActions,
       actionsCustomized: true,
     }
-    for (const map of [this.drafts, this.freeStarts]) {
-      for (const key of map.keys()) {
-        if (key.startsWith(`${actionIndex}:`)) map.delete(key)
-      }
+    for (const key of this.drafts.keys()) {
+      if (key.startsWith(`${actionIndex}:`)) this.drafts.delete(key)
     }
     this.flatSets = buildFlatSets(this.actions)
     if (this.exerciseIndex === actionIndex && this.setIndex > nextSets) {

@@ -663,7 +663,6 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
               store.set(PREF_KEYS.homeShowCalendar, v)
             }}
             repo={trainingRepo}
-            exercises={exercises}
             locale={locale}
             palette={palette}
             weatherPaused={reduceMotion || tab.value !== "home" || Boolean(exerciseSheet || profileSheet)}
