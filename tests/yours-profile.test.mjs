@@ -63,18 +63,18 @@ test("formatShortBackupTrailing formats same day HH:mm and earlier day MM-DD", (
   assert.equal(formatShortBackupTrailing(earlier, now, "en"), "Backed up 12-20")
 })
 
-test("buildSkillsFullPrompt strips trailing period and preserves $yours-agent", () => {
+test("buildSkillsFullPrompt strips trailing period and uses $yours-scripting", () => {
   assert.equal(
     buildSkillsFullPrompt("安排下个月计划。", "zh"),
-    "用 $yours-agent 处理我的 Yours Vault。安排下个月计划。"
+    "用 $yours-scripting 读取我从 Scripting 导出的 Yours Vault。安排下个月计划。"
   )
   assert.equal(
     buildSkillsFullPrompt("Build a 4-week plan.", "en"),
-    "Use $yours-agent on my Yours Vault. Build a 4-week plan."
+    "Use $yours-scripting with my Yours Vault exported from Scripting. Build a 4-week plan."
   )
   assert.equal(
     buildSkillsFullPrompt("   ", "zh"),
-    "用 $yours-agent 处理我的 Yours Vault。"
+    "用 $yours-scripting 读取我从 Scripting 导出的 Yours Vault。"
   )
 })
 

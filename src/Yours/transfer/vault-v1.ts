@@ -225,6 +225,9 @@ export async function importVaultInbox(
     const src = joinPath(inboxDir, fileName)
     try {
       const parsed = JSON.parse(await fs.readText(src)) as Record<string, unknown>
+      if (parsed.format === "yours-exercise") {
+        throw new Error("请用 $yours-scripting 生成脚本版动作文件")
+      }
       const items = Array.isArray(parsed.exercises)
         ? (parsed.exercises as Record<string, unknown>[])
         : [parsed]
@@ -288,17 +291,23 @@ export async function importVaultInbox(
           week: number
           day: number
           name: string
-          actions: Partial<TrainingAction>[]
+          actions: (Partial<TrainingAction> & { name?: string })[]
         }[]
       }
       const name = String(parsed.name ?? "").trim()
       if (!name) throw new Error("缺少计划名称 name")
 
+      if ("weeks" in parsed || !Array.isArray(parsed.days) || !parsed.days.length) {
+        throw new Error("请用 $yours-scripting 生成包含 days 的脚本版计划")
+      }
       const missingExercises: string[] = []
-      for (const d of parsed.days ?? []) {
+      for (const d of parsed.days) {
         for (const a of d.actions ?? []) {
-          const exName = String(a.exerciseName ?? "").trim()
-          if (exName && knownExercises.length > 0 && !knownNames.has(exName.toLowerCase())) {
+          const exName = String(a.exerciseName ?? a.name ?? "").trim()
+          if (!exName || "sets" in a || "reps" in a || "durationSeconds" in a || "weight" in a) {
+            throw new Error("请用 $yours-scripting 生成脚本版训练动作")
+          }
+          if (knownExercises.length > 0 && !knownNames.has(exName.toLowerCase())) {
             if (!missingExercises.includes(exName)) missingExercises.push(exName)
           }
         }
@@ -337,7 +346,7 @@ export async function importVaultInbox(
         daysPerWeek: parsed.daysPerWeek ?? 4,
         archived: parsed.archived ?? false,
         completedWeeks: parsed.completedWeeks ?? [],
-        days: parsed.days ?? [],
+        days: parsed.days,
       })
       result.importedPlans += 1
       await fs.move(src, joinPath(importedDir, fileName))

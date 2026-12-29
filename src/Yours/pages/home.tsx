@@ -6,6 +6,8 @@ import {
   Button,
   Circle,
   DragGesture,
+  gradient,
+  type VirtualNode,
   GeometryReader,
   HStack,
   Image,
@@ -45,6 +47,64 @@ function pad2(n: number): string {
 
 function daysInMonth(year: number, month: number): number {
   return new Date(year, month, 0).getDate()
+}
+
+// Like Flutter's InkWell: only the ink moves, between the frost and the text.
+function GlassDayCard({ children, background, dark, paused, onTap, onShare }: {
+  children: (VirtualNode | null)[]
+  background: VirtualNode
+  dark: boolean
+  paused: boolean
+  onTap?: () => void
+  onShare?: () => void
+}) {
+  const [press, setPress] = useState({ x: 0, y: 0, held: false })
+  const enabled = !!onShare && !paused
+  const release = () => setPress(p => p.held ? { ...p, held: false } : p)
+  const track = enabled ? DragGesture({ minDistance: 0, coordinateSpace: "local" })
+    .onChanged(({ startLocation, translation }) => {
+      if (Math.hypot(translation.width, translation.height) > 10) return release()
+      setPress(p => p.held ? p : { ...startLocation, held: true })
+    })
+    .onEnded(release) : undefined
+
+  return (
+    <VStack alignment="leading" spacing={0} padding={{ horizontal: 20, vertical: 18 }}
+      frame={{ maxWidth: "infinity", alignment: "leading" }}
+      background={
+        <ZStack>
+          {background}
+          {enabled ? (
+            <GeometryReader allowsHitTesting={false} clipShape={{ type: "rect", cornerRadius: 28, style: "continuous" }}>
+              {({ size }) => {
+                const radius = Math.max(1, Math.hypot(size.width, size.height) / 2)
+                const reach = Math.hypot(Math.max(press.x, size.width - press.x), Math.max(press.y, size.height - press.y))
+                return (
+                  <ZStack offset={{ x: press.x - radius, y: press.y - radius }}>
+                    <Circle fill={gradient("radial", { center: "center", startRadius: 0, endRadius: radius,
+                      stops: [
+                        { location: 0, color: dark ? "rgba(0,0,0,0.32)" : "rgba(31,26,23,0.14)" },
+                        { location: 0.82, color: dark ? "rgba(0,0,0,0.22)" : "rgba(31,26,23,0.09)" },
+                        { location: 1, color: "clear" },
+                      ] })}
+                      frame={{ width: 2 * radius, height: 2 * radius }}
+                      scaleEffect={press.held ? reach * 1.1 / radius : 0.01}
+                      opacity={press.held ? 1 : 0}
+                      animation={{ animation: Animation.easeOut(press.held ? 0.46 : 0.12), value: press.held }} />
+                  </ZStack>
+                )
+              }}
+            </GeometryReader>
+          ) : null}
+        </ZStack>
+      }
+      contentShape={{ type: "rect", cornerRadius: 28, style: "continuous" }}
+      onTapGesture={onTap}
+      onLongPressGesture={onShare ? { perform: onShare, onPressingChanged: held => { if (!held) release() } } : undefined}
+      simultaneousGesture={track}>
+      {children}
+    </VStack>
+  )
 }
 
 export function HomePage({
@@ -261,11 +321,9 @@ export function HomePage({
 
                 {/* Merged HomeDayWidget (Day Card + Calendar hidden together when showCalendar is false) */}
                 {showCalendar ? (
-                  <VStack
-                    alignment="leading"
-                    spacing={0}
-                    padding={{ horizontal: 20, vertical: 18 }}
-                    frame={{ maxWidth: "infinity", alignment: "leading" }}
+                  <GlassDayCard
+                    dark={palette.brightness === "dark"}
+                    paused={weatherPaused}
                     background={
                       <ZStack>
                           <GeometryReader allowsHitTesting={false}>
@@ -285,14 +343,14 @@ export function HomePage({
                         <FrostedSurface palette={palette} radius={28} showMood={!!mood} />
                       </ZStack>
                     }
-                    onTapGesture={
+                    onTap={
                       hasRecord
                         ? () => setShowDetail(true)
                         : isInProgressToday
                           ? onOpenActiveWorkout
                           : undefined
                     }
-                    onLongPressGesture={hasRecord ? () => setShowPoster(true) : undefined}
+                    onShare={hasRecord ? () => setShowPoster(true) : undefined}
                   >
             <Text font={12} fontWeight="heavy" foregroundStyle={palette.muted}>
               {`${datePrefix}${statusSuffix}`}
@@ -371,7 +429,7 @@ export function HomePage({
                 ) : null}
               </VStack>
             ) : null}
-                  </VStack>
+                  </GlassDayCard>
                 ) : null}
 
                 {showConfig ? (

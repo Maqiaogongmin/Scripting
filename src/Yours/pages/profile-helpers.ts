@@ -10,7 +10,8 @@ export const APP_VERSION = "1.0.2"
 export const OFFICIAL_WEBSITE_URL = "https://yours-app.uk"
 export const PRIVACY_POLICY_URL = "https://yours-app.uk/privacy-policy.html"
 export const GITHUB_REPO_URL = "https://github.com/Maqiaogongmin/yours-app"
-export const SKILLS_REPO_URL = "https://github.com/Maqiaogongmin/YoursVault/tree/main/skills"
+export const SKILL_NAME = "yours-scripting"
+export const SKILLS_REPO_URL = `https://github.com/Maqiaogongmin/Scripting/tree/main/skills/${SKILL_NAME}`
 
 const EN_MONTHS = [
   "Jan",
@@ -101,16 +102,13 @@ export function formatShortBackupTrailing(
   return t(locale, "profileBackedUpAt", { time: formatted })
 }
 
-/** Matches Flutter `skills_page.dart:123-131` prompt assembly. */
 export function buildSkillsFullPrompt(userText: string, locale: AppLocale): string {
   const trimmed = userText.trim().replace(/[。.]+$/, "")
   const prefix = t(locale, "skillsPromptPrefix")
   const middle = t(locale, "skillsPromptMiddle")
   const end = t(locale, "skillsPromptEnd")
-  if (!trimmed) {
-    return `${prefix}$yours-agent${middle}`
-  }
-  return `${prefix}$yours-agent${middle}${trimmed}${end}`
+  const intro = `${prefix}$${SKILL_NAME}${middle}`
+  return trimmed ? `${intro}${trimmed}${end}` : intro.trimEnd()
 }
 
 /** Extracts display hostname from a URL string (matching `about_sheet.dart:_hostLabel`). */

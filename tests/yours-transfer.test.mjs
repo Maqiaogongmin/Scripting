@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import crypto from "node:crypto"
+import { readFileSync } from "node:fs"
 import { registerHooks } from "node:module"
 import { DatabaseSync } from "node:sqlite"
 import test from "node:test"
@@ -29,6 +30,7 @@ const { activeDataDir, restoreLive, applyStagedRestoreIfPending, createBackupZip
   await import("../src/Yours/transfer/backup-v1.ts")
 const { exportVault, importVaultInbox } = await import("../src/Yours/transfer/vault-v1.ts")
 const { runServerSync } = await import("../src/Yours/transfer/server-sync-v2.ts")
+const { SKILL_NAME, SKILLS_REPO_URL, buildSkillsFullPrompt } = await import("../src/Yours/pages/profile-helpers.ts")
 const { L10N_MESSAGES } = await import("../src/Yours/l10n/messages.ts")
 const { WorkoutSessionController } = await import("../src/Yours/workout/session-controller.ts")
 hooks.deregister()
@@ -231,6 +233,46 @@ test("backup v1 manifest excludes Keychain tokens and supports staged restore va
   const apply = await applyStagedRestoreIfPending(fs, "/data", "/tmp", createMemoryStore())
   assert.equal(apply.applied, true)
   assert.ok(apply.restoredFiles >= 2)
+})
+
+test("Scripting skill links, prompts and documented JSON match the real Vault importer", async () => {
+  const md = readFileSync(new URL(`../skills/${SKILL_NAME}/SKILL.md`, import.meta.url), "utf8")
+  assert.ok(md.startsWith(`---\nname: ${SKILL_NAME}\n`))
+  assert.equal(SKILLS_REPO_URL, `https://github.com/Maqiaogongmin/Scripting/tree/main/skills/${SKILL_NAME}`)
+  for (const locale of ["zh", "en", "ja"]) {
+    const prompt = buildSkillsFullPrompt("Test.", locale)
+    assert.ok(prompt.includes(`$${SKILL_NAME}`) && prompt.includes("Scripting") && prompt.includes("Test"))
+  }
+  const [exercise, plan] = [...md.matchAll(/```json\n([\s\S]*?)```/g)].map(m => JSON.parse(m[1]))
+  const fs = createMemFs(), tDb = createMemDb(), eDb = createMemDb()
+  await migrateLocalTrainingDatabase(tDb)
+  await migrateCustomExercisesDatabase(eDb)
+  const training = new LocalTrainingRepository(tDb), library = new CustomExerciseRepository(eDb)
+  await exportVault(fs, "/vault", training, library)
+  await fs.writeText("/vault/inbox/example.exercise.json", JSON.stringify(exercise))
+  await fs.writeText("/vault/inbox/example.plan.json", JSON.stringify(plan))
+  const result = await importVaultInbox(fs, "/vault", training, library)
+  assert.deepEqual([result.importedExercises, result.importedPlans], [1, 1])
+  const [routine] = await training.listRoutines()
+  const [day] = await training.listDaysForRoutine(routine.id)
+  assert.equal(day.actions[0].exerciseName, exercise.chineseName)
+  assert.equal(day.actions[0].targetReps, 10)
+  assert.equal(day.actions[1].targetDurationSeconds, 30)
+  await exportVault(fs, "/vault", training, library)
+  const [file] = await fs.listDir("/vault/plans")
+  const updated = JSON.parse(await fs.readText(`/vault/plans/${file}`))
+  updated.days[0].actions[0].targetSets = 5
+  await fs.writeText("/vault/inbox/update.plan.json", JSON.stringify(updated))
+  await fs.writeText("/vault/inbox/wrong.plan.json", JSON.stringify({ name: plan.name, weeks: [{ week: 1, days: plan.days }] }))
+  await fs.writeText("/vault/inbox/wrong.exercise.json", JSON.stringify({ format: "yours-exercise", name: "旧版动作" }))
+  const second = await importVaultInbox(fs, "/vault", training, library)
+  assert.equal(second.importedPlans, 1)
+  assert.equal(second.importedExercises, 0)
+  assert.deepEqual(second.fileResults.filter(r => r.status === "failed").map(r => r.fileName), ["wrong.exercise.json", "wrong.plan.json"])
+  assert.ok(await fs.exists("/vault/inbox/wrong.plan.json"))
+  assert.equal((await training.listRoutines()).length, 1)
+  assert.equal((await training.listDaysForRoutine(routine.id))[0].actions[0].targetSets, 5)
+  assert.equal((await training.getRoutine(routine.id)).totalWeeks, 1)
 })
 
 test("vault v1 exports and imports exercises before plans, archiving only succeeded files", async () => {

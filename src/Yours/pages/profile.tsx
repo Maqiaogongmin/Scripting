@@ -42,6 +42,7 @@ import {
   formatMonthDay,
   formatProfileSinceText,
   formatShortBackupTrailing,
+  SKILL_NAME,
   SKILLS_REPO_URL,
 } from "./profile-helpers"
 import type {
@@ -746,7 +747,21 @@ function YoursDataManagementView({
   )
 }
 
+function AppendixHeading({ number, title, palette }: { number: string; title: string; palette: YoursPalette }) {
+  return (
+    <VStack alignment="leading" spacing={0} padding={{ top: 20, bottom: 6 }}>
+      <Rectangle fill={palette.border} frame={{ maxWidth: "infinity", height: 1 }} />
+      <HStack spacing={0} padding={{ top: 16, bottom: 6 }}>
+        <Text font={13} fontDesign="monospaced" fontWeight="bold" kerning={1.2}
+          foregroundStyle={palette.accent} frame={{ width: 42, alignment: "leading" }}>{number}</Text>
+        <Text font={18} fontWeight="heavy" kerning={0.54} foregroundStyle={palette.fg}>{title}</Text>
+      </HStack>
+    </VStack>
+  )
+}
+
 function StepRow({
+  index,
   title,
   descText,
   descNode,
@@ -760,6 +775,7 @@ function StepRow({
   onAction,
   extra,
 }: {
+  index: string
   title: string
   descText?: string
   descNode?: VirtualNode
@@ -773,21 +789,32 @@ function StepRow({
   onAction: () => void
   extra?: VirtualNode
 }) {
+  const ink = isNext ? palette.accent : palette.fg
   return (
-    <VStack alignment="leading" spacing={8} padding={{ vertical: 16 }} frame={{ maxWidth: "infinity", alignment: "leading" }}>
-      <HStack spacing={8}>
-        <Text font={19} fontWeight="bold" foregroundStyle={palette.fg}>{title}</Text>
-        {done ? <Image systemName="checkmark" font={14} foregroundStyle={palette.accent} /> : null}
-        <Spacer />
-        <Button action={onAction} buttonStyle="plain" disabled={busy} opacity={busy ? 0.45 : 1}>
-          <Text font={15} fontWeight="semibold" foregroundStyle={isNext ? palette.accent : palette.fg}
-            frame={{ minHeight: 44 }}>{actionLabel}</Text>
-        </Button>
-      </HStack>
-      {descNode ?? (descText ? <Text font={15} foregroundStyle={palette.muted}>{descText}</Text> : null)}
-      {extra}
-      {statusText ? <Text font={14} foregroundStyle={statusError ? palette.danger : palette.muted}>{statusText}</Text> : null}
-    </VStack>
+    <HStack alignment="top" spacing={0} padding={{ vertical: 8 }}>
+      <Text font={12} fontDesign="monospaced" foregroundStyle={palette.muted}
+        frame={{ width: 42, height: 44, alignment: "leading" }}>{index}</Text>
+      <VStack alignment="leading" spacing={5} frame={{ maxWidth: "infinity", alignment: "leading" }}>
+        <HStack spacing={6}>
+          <Text font={16} fontWeight="heavy" foregroundStyle={palette.fg}>{title}</Text>
+          {done ? <Image systemName="checkmark" font={12} foregroundStyle={palette.accent} /> : null}
+          <Spacer minLength={0} />
+          <Button action={onAction} buttonStyle="plain" disabled={busy} opacity={busy ? 0.45 : 1}>
+            <HStack frame={{ minHeight: 44 }} contentShape={{ type: "rect", cornerRadius: 0 }}>
+              <Text font={13} fontDesign="monospaced" fontWeight="bold" foregroundStyle={ink}
+                lineLimit={1} fixedSize={true} padding={{ horizontal: 14 }} frame={{ height: 32 }}
+                overlay={<RoundedRectangle cornerRadius={16} fill="clear" allowsHitTesting={false}
+                  stroke={{ shapeStyle: isNext ? ink : palette.border, strokeStyle: { lineWidth: 1 } }} />}>
+                {actionLabel}
+              </Text>
+            </HStack>
+          </Button>
+        </HStack>
+        {descNode ?? (descText ? <Text font={14} foregroundStyle={palette.muted}>{descText}</Text> : null)}
+        {extra}
+        {statusText ? <Text font={13} foregroundStyle={statusError ? palette.danger : palette.muted}>{statusText}</Text> : null}
+      </VStack>
+    </HStack>
   )
 }
 
@@ -804,7 +831,7 @@ function YoursSkillsView({
 }) {
   const [linkCopied, setLinkCopied] = useState<boolean>(() => {
     try {
-      return Boolean(Storage.get<boolean>(PREF_KEYS.skillsLinkCopied))
+      return Storage.get<string>(PREF_KEYS.skillsLinkCopied) === SKILLS_REPO_URL
     } catch {
       return false
     }
@@ -852,7 +879,7 @@ function YoursSkillsView({
   async function copyLink() {
     await Pasteboard.setString(SKILLS_REPO_URL)
     try {
-      Storage.set(PREF_KEYS.skillsLinkCopied, true)
+      Storage.set(PREF_KEYS.skillsLinkCopied, SKILLS_REPO_URL)
     } catch {
       // ignore
     }
@@ -867,7 +894,7 @@ function YoursSkillsView({
     setExportBusy(true)
     try {
       const res = await dataActions.onExportVault()
-      if (res.tone !== "danger") setExportedThisVisit(true)
+      if (res.tone === "success") setExportedThisVisit(true)
     } finally {
       setExportBusy(false)
     }
@@ -919,9 +946,13 @@ function YoursSkillsView({
             frame={{ width: 34, height: 34 }}
           />
         </Button>
-        <Text font={24} fontWeight="heavy" foregroundStyle={palette.fg}>{t(locale, "skillsTitle")}</Text>
+        <Text font={11} fontWeight="bold" fontDesign="monospaced" kerning={2} foregroundStyle={palette.fg}>
+          YOURS / APPENDIX
+        </Text>
         <Spacer />
+        <Text font={11} fontDesign="monospaced" kerning={1.6} foregroundStyle={palette.muted}>SKILLS</Text>
       </HStack>
+      <Rectangle fill={palette.border} frame={{ maxWidth: "infinity", height: 1 }} />
 
       <PageScroll palette={palette}>
         <VStack
@@ -934,10 +965,22 @@ function YoursSkillsView({
             bottom: 36,
           }}
         >
-          <Text font={17} foregroundStyle={palette.muted} lineSpacing={4} padding={{ bottom: 12 }}>
-            {t(locale, "skillsLead")}
+          <Text font={34} fontWeight="heavy" kerning={-0.68} foregroundStyle={palette.fg}>
+            {t(locale, "skillsTitle")}
           </Text>
+          <Rectangle fill={palette.accent} frame={{ width: 26, height: 2 }} padding={{ top: 12 }} />
+          <AppendixHeading number="01" title="WHAT IT DOES" palette={palette} />
+          {(["skillsCap1Title", "skillsCap2Title", "skillsCap3Title", "skillsCap4Title", "skillsCap5Title"] as const).map((key, i) => (
+            <HStack key={key} spacing={0} padding={{ vertical: 7 }}>
+              <Text font={12} fontDesign="monospaced" foregroundStyle={palette.muted}
+                frame={{ width: 42, alignment: "leading" }}>{`1.${i + 1}`}</Text>
+              <Text font={16} fontWeight="semibold" foregroundStyle={palette.fg}>{t(locale, key)}</Text>
+            </HStack>
+          ))}
+          <AppendixHeading number="02" title="HOW TO USE" palette={palette} />
+          <VStack alignment="leading" spacing={0}>
             <StepRow
+              index="2.1"
               title={t(locale, "skillsStep1Title")}
               descNode={
                 <Text
@@ -947,7 +990,7 @@ function YoursSkillsView({
                     content: [
                       t(locale, "skillsStep1DescPrefix"),
                       {
-                        content: "skills/yours-agent",
+                        content: SKILL_NAME,
                         fontDesign: "monospaced",
                         fontWeight: "semibold",
                         foregroundColor: palette.fg,
@@ -965,6 +1008,7 @@ function YoursSkillsView({
             />
             <Rectangle fill={dividerColor} frame={{ maxWidth: "infinity", height: 1 }} />
             <StepRow
+              index="2.2"
               title={t(locale, "skillsStep2Title")}
               statusText={exportStatus}
               actionLabel={t(locale, "skillsStep2Action")}
@@ -976,6 +1020,7 @@ function YoursSkillsView({
             />
             <Rectangle fill={dividerColor} frame={{ maxWidth: "infinity", height: 1 }} />
             <StepRow
+              index="2.3"
               title={t(locale, "skillsStep3Title")}
               actionLabel={flashPrompt ? t(locale, "serverCopied") : t(locale, "skillsStep3Action")}
               done={step3Done}
@@ -984,9 +1029,9 @@ function YoursSkillsView({
               onAction={() => void copyPrompt()}
               extra={
                 <VStack alignment="leading" spacing={0} frame={{ maxWidth: "infinity" }}>
-                  <VStack alignment="leading" spacing={6} padding={14}
-                    frame={{ maxWidth: "infinity", alignment: "leading" }}
-                    background={palette.panel} clipShape={{ type: "rect", cornerRadius: 16 }}>
+                  <HStack alignment="top" spacing={12}>
+                    <Rectangle fill={palette.fg} frame={{ width: 2, minHeight: 54, maxHeight: "infinity" }} />
+                    <VStack alignment="leading" spacing={6} frame={{ maxWidth: "infinity", alignment: "leading" }}>
                       <Text
                         font={14}
                         foregroundStyle={palette.fg}
@@ -994,7 +1039,7 @@ function YoursSkillsView({
                           content: [
                             t(locale, "skillsPromptPrefix"),
                             {
-                              content: "$yours-agent",
+                              content: `$${SKILL_NAME}`,
                               fontDesign: "monospaced",
                               fontWeight: "semibold",
                               foregroundColor: palette.fg,
@@ -1017,7 +1062,8 @@ function YoursSkillsView({
                         foregroundStyle={palette.fg}
                         tint={palette.fg}
                       />
-                  </VStack>
+                    </VStack>
+                  </HStack>
 
                   <FlowLayout spacing={12} padding={{ top: 8 }}>
                     {presets.map((preset, i) => {
@@ -1050,6 +1096,7 @@ function YoursSkillsView({
             />
             <Rectangle fill={dividerColor} frame={{ maxWidth: "infinity", height: 1 }} />
             <StepRow
+              index="2.4"
               title={t(locale, "skillsStep4Title")}
               descText={t(locale, "skillsStep4Desc")}
               statusText={importStatus}
@@ -1061,6 +1108,7 @@ function YoursSkillsView({
               palette={palette}
               onAction={() => void handleImport()}
             />
+          </VStack>
         </VStack>
       </PageScroll>
     </VStack>
