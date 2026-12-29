@@ -197,14 +197,14 @@ export function YoursGlassCard({
 }) {
   const normalized = normalizeChildren(children)
   return (
-    <ZStack background={glass ? <FrostedSurface palette={palette} radius={radius} /> : (
-      <RoundedRectangle cornerRadius={radius} style="continuous" fill={cardSurface(palette)}
-        stroke={{ shapeStyle: palette.border, strokeStyle: { lineWidth: 0.8 } }} />
-    )}>
-      <VStack alignment="leading" spacing={LAYOUT.compactGap} padding={padding}>
-        {normalized}
-      </VStack>
-    </ZStack>
+    <VStack alignment="leading" spacing={LAYOUT.compactGap} padding={padding}
+      frame={{ maxWidth: "infinity", alignment: "leading" }}
+      background={glass ? <FrostedSurface palette={palette} radius={radius} /> : (
+        <RoundedRectangle cornerRadius={radius} style="continuous" fill={cardSurface(palette)}
+          stroke={{ shapeStyle: palette.border, strokeStyle: { lineWidth: 0.8 } }} />
+      )}>
+      {normalized}
+    </VStack>
   )
 }
 
