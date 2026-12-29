@@ -746,93 +746,7 @@ function YoursDataManagementView({
   )
 }
 
-function AppendixSection({
-  number,
-  heading,
-  subheading,
-  palette,
-  children,
-}: {
-  number: string
-  heading: string
-  subheading: string
-  palette: YoursPalette
-  children: VirtualNode | VirtualNode[]
-}) {
-  return (
-    <VStack alignment="leading" spacing={0} frame={{ maxWidth: "infinity" }}>
-      <Rectangle fill={palette.border} frame={{ maxWidth: "infinity", height: 1 }} />
-      <VStack frame={{ height: 18 }} />
-      <Text
-        font={12}
-        fontWeight="bold"
-        fontDesign="monospaced"
-        kerning={1.44}
-        foregroundStyle={palette.accent}
-      >
-        {number}
-      </Text>
-      <Text
-        font={18}
-        fontWeight="heavy"
-        kerning={0.54}
-        foregroundStyle={palette.fg}
-        padding={{ top: 7 }}
-      >
-        {heading}
-      </Text>
-      <Text
-        font={11}
-        fontWeight="medium"
-        fontDesign="monospaced"
-        kerning={1.98}
-        foregroundStyle={palette.muted}
-        padding={{ top: 3, bottom: 8 }}
-      >
-        {subheading}
-      </Text>
-      {children}
-    </VStack>
-  )
-}
-
-function CapabilityRow({
-  index,
-  title,
-  desc,
-  palette,
-}: {
-  index: string
-  title: string
-  desc: string
-  palette: YoursPalette
-}) {
-  return (
-    <HStack alignment="top" spacing={0} padding={{ vertical: 9 }} frame={{ maxWidth: "infinity" }}>
-      <Text
-        font={11}
-        fontWeight="medium"
-        fontDesign="monospaced"
-        foregroundStyle={palette.subtle}
-        frame={{ width: 42, alignment: "topLeading" }}
-        padding={{ top: 3 }}
-      >
-        {index}
-      </Text>
-      <VStack alignment="leading" spacing={2} frame={{ maxWidth: "infinity", alignment: "leading" }}>
-        <Text font={15} fontWeight="heavy" foregroundStyle={palette.fg}>
-          {title}
-        </Text>
-        <Text font={13.5} foregroundStyle={palette.muted} lineSpacing={3}>
-          {desc}
-        </Text>
-      </VStack>
-    </HStack>
-  )
-}
-
 function StepRow({
-  index,
   title,
   descText,
   descNode,
@@ -846,7 +760,6 @@ function StepRow({
   onAction,
   extra,
 }: {
-  index: string
   title: string
   descText?: string
   descNode?: VirtualNode
@@ -860,86 +773,20 @@ function StepRow({
   onAction: () => void
   extra?: VirtualNode
 }) {
-  const pillColor: Color = isNext ? palette.accent : palette.fg
-  const pillBorder: Color = isNext ? palette.accent : palette.border
-
   return (
-    <VStack alignment="leading" spacing={0} padding={{ vertical: 9 }} frame={{ maxWidth: "infinity" }}>
-      <HStack alignment="top" spacing={8} frame={{ maxWidth: "infinity" }}>
-        <Text
-          font={11}
-          fontWeight="medium"
-          fontDesign="monospaced"
-          foregroundStyle={done ? palette.fg : palette.subtle}
-          frame={{ width: 34, alignment: "topLeading" }}
-          padding={{ top: 3 }}
-        >
-          {index}
-        </Text>
-        <VStack alignment="leading" spacing={2} frame={{ maxWidth: "infinity", alignment: "leading" }}>
-          <Text font={15} fontWeight="heavy" foregroundStyle={palette.fg}>
-            {title}
-          </Text>
-          {descNode ? (
-            descNode
-          ) : descText ? (
-            <Text font={13.5} foregroundStyle={palette.muted} lineSpacing={3}>
-              {descText}
-            </Text>
-          ) : null}
-          {statusText ? (
-            <Text
-              font={11}
-              fontWeight="medium"
-              fontDesign="monospaced"
-              kerning={0.66}
-              foregroundStyle={statusError ? palette.danger : palette.subtle}
-              padding={{ top: 2 }}
-            >
-              {statusText}
-            </Text>
-          ) : null}
-        </VStack>
-        <Button
-          action={() => {
-            if (!busy) onAction()
-          }}
-          buttonStyle="plain"
-          disabled={busy}
-          opacity={busy ? 0.45 : 1}
-        >
-          <HStack
-            padding={{ horizontal: 13 }}
-            frame={{ height: 28 }}
-            clipShape={{ type: "capsule", style: "continuous" }}
-            overlay={
-              <RoundedRectangle
-                cornerRadius={14}
-                style="continuous"
-                fill="clear"
-                stroke={{ shapeStyle: pillBorder, strokeStyle: { lineWidth: 1 } }}
-                allowsHitTesting={false}
-              />
-            }
-          >
-            <Text
-              font={12}
-              fontWeight="bold"
-              fontDesign="monospaced"
-              kerning={0.48}
-              foregroundStyle={pillColor}
-              lineLimit={1}
-            >
-              {actionLabel}
-            </Text>
-          </HStack>
+    <VStack alignment="leading" spacing={8} padding={{ vertical: 16 }} frame={{ maxWidth: "infinity", alignment: "leading" }}>
+      <HStack spacing={8}>
+        <Text font={19} fontWeight="bold" foregroundStyle={palette.fg}>{title}</Text>
+        {done ? <Image systemName="checkmark" font={14} foregroundStyle={palette.accent} /> : null}
+        <Spacer />
+        <Button action={onAction} buttonStyle="plain" disabled={busy} opacity={busy ? 0.45 : 1}>
+          <Text font={15} fontWeight="semibold" foregroundStyle={isNext ? palette.accent : palette.fg}
+            frame={{ minHeight: 44 }}>{actionLabel}</Text>
         </Button>
       </HStack>
-      {extra ? (
-        <VStack alignment="leading" padding={{ leading: 42 }} frame={{ maxWidth: "infinity" }}>
-          {extra}
-        </VStack>
-      ) : null}
+      {descNode ?? (descText ? <Text font={15} foregroundStyle={palette.muted}>{descText}</Text> : null)}
+      {extra}
+      {statusText ? <Text font={14} foregroundStyle={statusError ? palette.danger : palette.muted}>{statusText}</Text> : null}
     </VStack>
   )
 }
@@ -1057,7 +904,6 @@ function YoursSkillsView({
       frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       background={palette.bg}
     >
-      {/* _AppendixTopBar */}
       <HStack
         spacing={4}
         padding={{ leading: 6, trailing: 18 }}
@@ -1073,27 +919,9 @@ function YoursSkillsView({
             frame={{ width: 34, height: 34 }}
           />
         </Button>
-        <Text
-          font={11}
-          fontWeight="bold"
-          fontDesign="monospaced"
-          kerning={2.2}
-          foregroundStyle={palette.fg}
-        >
-          YOURS / APPENDIX
-        </Text>
+        <Text font={24} fontWeight="heavy" foregroundStyle={palette.fg}>{t(locale, "skillsTitle")}</Text>
         <Spacer />
-        <Text
-          font={11}
-          fontWeight="medium"
-          fontDesign="monospaced"
-          kerning={1.76}
-          foregroundStyle={palette.muted}
-        >
-          SKILLS
-        </Text>
       </HStack>
-      <Rectangle fill={palette.border} frame={{ maxWidth: "infinity", height: 1 }} />
 
       <PageScroll palette={palette}>
         <VStack
@@ -1106,86 +934,10 @@ function YoursSkillsView({
             bottom: 36,
           }}
         >
-          <Text font={34} fontWeight="heavy" kerning={-0.68} foregroundStyle={palette.fg}>
-            {t(locale, "skillsTitle")}
-          </Text>
-          <Rectangle
-            fill={palette.accent}
-            frame={{ width: 26, height: 2 }}
-            padding={{ top: 14, bottom: 12 }}
-          />
-          <Text font={16} foregroundStyle={palette.fg} lineSpacing={4}>
+          <Text font={17} foregroundStyle={palette.muted} lineSpacing={4} padding={{ bottom: 12 }}>
             {t(locale, "skillsLead")}
           </Text>
-          <Text
-            font={11}
-            fontWeight="medium"
-            fontDesign="monospaced"
-            kerning={1.54}
-            foregroundStyle={palette.subtle}
-            padding={{ top: 10, bottom: 22 }}
-          >
-            SKILL  yours-agent
-          </Text>
-
-          <AppendixSection
-            number="01"
-            heading="WHAT IT DOES"
-            subheading={t(locale, "skillsSec1Sub")}
-            palette={palette}
-          >
-            <CapabilityRow
-              index="1.1"
-              title={t(locale, "skillsCap1Title")}
-              desc={t(locale, "skillsCap1Desc")}
-              palette={palette}
-            />
-            <Rectangle fill={dividerColor} frame={{ maxWidth: "infinity", height: 1 }} />
-            <CapabilityRow
-              index="1.2"
-              title={t(locale, "skillsCap2Title")}
-              desc={t(locale, "skillsCap2Desc")}
-              palette={palette}
-            />
-            <Rectangle fill={dividerColor} frame={{ maxWidth: "infinity", height: 1 }} />
-            <CapabilityRow
-              index="1.3"
-              title={t(locale, "skillsCap3Title")}
-              desc={t(locale, "skillsCap3Desc")}
-              palette={palette}
-            />
-            <Rectangle fill={dividerColor} frame={{ maxWidth: "infinity", height: 1 }} />
-            <CapabilityRow
-              index="1.4"
-              title={t(locale, "skillsCap4Title")}
-              desc={t(locale, "skillsCap4Desc")}
-              palette={palette}
-            />
-            <Rectangle fill={dividerColor} frame={{ maxWidth: "infinity", height: 1 }} />
-            <CapabilityRow
-              index="1.5"
-              title={t(locale, "skillsCap5Title")}
-              desc={t(locale, "skillsCap5Desc")}
-              palette={palette}
-            />
-            <Text
-              font={12.5}
-              foregroundStyle={palette.muted}
-              lineSpacing={3}
-              padding={{ top: 8, bottom: 22 }}
-            >
-              {t(locale, "skillsFineNote")}
-            </Text>
-          </AppendixSection>
-
-          <AppendixSection
-            number="02"
-            heading="HOW TO USE"
-            subheading={t(locale, "skillsSec2Sub")}
-            palette={palette}
-          >
             <StepRow
-              index="2.1"
               title={t(locale, "skillsStep1Title")}
               descNode={
                 <Text
@@ -1205,7 +957,6 @@ function YoursSkillsView({
                   }}
                 />
               }
-              statusText={step1Done ? t(locale, "skillsStep1Status") : null}
               actionLabel={flashLink ? t(locale, "serverCopied") : t(locale, "skillsStep1Action")}
               done={step1Done}
               isNext={nextIndex === 0}
@@ -1214,9 +965,7 @@ function YoursSkillsView({
             />
             <Rectangle fill={dividerColor} frame={{ maxWidth: "infinity", height: 1 }} />
             <StepRow
-              index="2.2"
               title={t(locale, "skillsStep2Title")}
-              descText={t(locale, "skillsStep2Desc")}
               statusText={exportStatus}
               actionLabel={t(locale, "skillsStep2Action")}
               done={step2Done}
@@ -1227,10 +976,7 @@ function YoursSkillsView({
             />
             <Rectangle fill={dividerColor} frame={{ maxWidth: "infinity", height: 1 }} />
             <StepRow
-              index="2.3"
               title={t(locale, "skillsStep3Title")}
-              descText={t(locale, "skillsStep3Desc")}
-              statusText={step3Done ? t(locale, "skillsStep3Status") : null}
               actionLabel={flashPrompt ? t(locale, "serverCopied") : t(locale, "skillsStep3Action")}
               done={step3Done}
               isNext={nextIndex === 2}
@@ -1238,14 +984,9 @@ function YoursSkillsView({
               onAction={() => void copyPrompt()}
               extra={
                 <VStack alignment="leading" spacing={0} frame={{ maxWidth: "infinity" }}>
-                  <HStack
-                    alignment="top"
-                    spacing={10}
-                    padding={{ top: 9 }}
-                    frame={{ maxWidth: "infinity" }}
-                  >
-                    <Rectangle fill={palette.fg} frame={{ width: 2, minHeight: 54, maxHeight: "infinity" }} />
-                    <VStack alignment="leading" spacing={4} frame={{ maxWidth: "infinity" }}>
+                  <VStack alignment="leading" spacing={6} padding={14}
+                    frame={{ maxWidth: "infinity", alignment: "leading" }}
+                    background={palette.panel} clipShape={{ type: "rect", cornerRadius: 16 }}>
                       <Text
                         font={14}
                         foregroundStyle={palette.fg}
@@ -1267,6 +1008,7 @@ function YoursSkillsView({
                         value={promptText}
                         onChanged={(v) => {
                           setPromptText(v)
+                          setPromptCopied(false)
                           setActivePreset(null)
                         }}
                         axis="vertical"
@@ -1275,9 +1017,7 @@ function YoursSkillsView({
                         foregroundStyle={palette.fg}
                         tint={palette.fg}
                       />
-                      <Rectangle fill={palette.subtle} frame={{ maxWidth: "infinity", height: 1 }} />
-                    </VStack>
-                  </HStack>
+                  </VStack>
 
                   <FlowLayout spacing={12} padding={{ top: 8 }}>
                     {presets.map((preset, i) => {
@@ -1286,6 +1026,7 @@ function YoursSkillsView({
                         <Button
                           key={preset.label}
                           action={() => {
+                            setPromptCopied(false)
                             setActivePreset(i)
                             setPromptText(preset.text)
                           }}
@@ -1293,18 +1034,12 @@ function YoursSkillsView({
                         >
                           <VStack spacing={3}>
                             <Text
-                              font={12}
-                              fontWeight="medium"
-                              fontDesign="monospaced"
-                              kerning={0.48}
-                              foregroundStyle={active ? palette.fg : palette.subtle}
+                              font={14} fontWeight={active ? "bold" : "medium"}
+                              foregroundStyle={active ? palette.accent : palette.muted}
+                              padding={{ vertical: 8 }}
                             >
                               {preset.label}
                             </Text>
-                            <Rectangle
-                              fill={active ? palette.fg : "clear"}
-                              frame={{ height: 1, maxWidth: "infinity" }}
-                            />
                           </VStack>
                         </Button>
                       )
@@ -1315,7 +1050,6 @@ function YoursSkillsView({
             />
             <Rectangle fill={dividerColor} frame={{ maxWidth: "infinity", height: 1 }} />
             <StepRow
-              index="2.4"
               title={t(locale, "skillsStep4Title")}
               descText={t(locale, "skillsStep4Desc")}
               statusText={importStatus}
@@ -1327,21 +1061,6 @@ function YoursSkillsView({
               palette={palette}
               onAction={() => void handleImport()}
             />
-          </AppendixSection>
-
-          <VStack frame={{ height: 24 }} />
-          <Rectangle fill={palette.border} frame={{ maxWidth: "infinity", height: 1 }} />
-          <Text
-            font={11}
-            fontWeight="medium"
-            fontDesign="monospaced"
-            kerning={1.76}
-            foregroundStyle={palette.subtle}
-            lineSpacing={6}
-            padding={{ top: 14, bottom: 6 }}
-          >
-            {"AI PLANS AND ANALYZES.\nYOURS RECORDS REALITY."}
-          </Text>
         </VStack>
       </PageScroll>
     </VStack>

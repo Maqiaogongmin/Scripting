@@ -200,6 +200,10 @@ export function HomePage({
     selectedDateKey !== todayKey || calMonth !== todayM || calYear !== todayY
 
   const HERO_TOP_PAD = 12
+  const fade = weatherPaused ? undefined : Transition.opacity()
+  const backdropAnimation = weatherPaused ? undefined : {
+    animation: Animation.easeOut(0.26), value: mood ?? selectedDateKey,
+  }
 
   return (
     <GeometryReader frame={{ maxWidth: "infinity", maxHeight: "infinity" }}>
@@ -237,8 +241,11 @@ export function HomePage({
               alignment="topLeading"
               frame={{ width: viewW, minHeight: viewH, alignment: "topLeading" }}
             >
-              {showCalendar && !mood ? (
-                <Text
+              {showCalendar ? (
+                <ZStack alignment="topLeading" frame={{ width: viewW, height: heroHeight * 2 }}
+                  allowsHitTesting={false} animation={backdropAnimation}>
+                {!mood ? <Text
+                  key={selectedDateKey} transition={fade}
                   font={Math.min(284, viewW * 0.66, heroHeight * 2.15)}
                   fontWeight="black" fontWidth="condensed" fixedSize={true}
                   foregroundStyle={activeOrRecorded ? palette.accent : palette.fg}
@@ -249,9 +256,11 @@ export function HomePage({
                   allowsHitTesting={false}
                 >
                   {String(day)}
-                </Text>
+                </Text> : null}
+                </ZStack>
               ) : null}
               <VStack
+                animation={weatherPaused ? undefined : { animation: Animation.easeOut(0.2), value: selectedDateKey }}
                 alignment="leading"
                 spacing={LAYOUT.componentGap}
                 padding={{
@@ -269,18 +278,18 @@ export function HomePage({
                     alignment="leading"
                     spacing={0}
                     padding={{ horizontal: 20, vertical: 18 }}
-                    frame={{ maxWidth: "infinity", alignment: "leading" }}
+                    frame={{ maxWidth: "infinity", minHeight: 144, alignment: "topLeading" }}
                     background={
-                      <ZStack>
+                      <ZStack animation={backdropAnimation}>
                         {mood ? (
-                          <GeometryReader allowsHitTesting={false}>
+                          <GeometryReader key={mood} transition={fade} allowsHitTesting={false}>
                             {({ size }) => {
                               // The canvas origin moves with the card. Its collision plane is local y = 0.
                               const inset = (viewW - size.width) / 2
                               const sky = viewH * 0.4
                               return (
                                 <ZStack frame={{ width: viewW, height: sky + viewH }} offset={{ x: -inset, y: -sky }}>
-                                  <YoursWeatherScene key={mood} mood={mood} light={palette.brightness === "light"}
+                                  <YoursWeatherScene mood={mood} light={palette.brightness === "light"}
                                     paused={weatherPaused} ledgeTop={sky} heroHeight={heroHeight} cardHeight={size.height} ledgeInset={inset} />
                                 </ZStack>
                               )
@@ -402,7 +411,7 @@ export function HomePage({
               })}
             >
             <YoursGlassCard glass={false} radius={26} padding={16} palette={palette}>
-              <HStack spacing={10}>
+              <HStack spacing={10} frame={{ minHeight: 28 }}>
                 <Text font={18} fontWeight="heavy" fontWidth="condensed" foregroundStyle={palette.fg}>
                   {t(locale, "homeMonthTitle", { year: calYear, month: calMonth })}
                 </Text>
