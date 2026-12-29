@@ -1,6 +1,7 @@
 // Repository for local_training.sqlite (routines, days, sessions, logs, drafts, sync queue).
 // Uses pre-built transaction step arrays so it works directly with Scripting SQLite.Database.
 
+import { driftAction, normalizeAction } from "./action-json"
 import type { DbExecutor, TransactionStep } from "./db"
 import { boolToInt, intToBool, safeJsonParse } from "./db"
 import type {
@@ -21,7 +22,6 @@ import {
   formatLocalDateKey,
   generateUuid,
   normalizeRecordMode,
-  normalizeTargetSetsForRecordMode,
   nowUnixSeconds,
   WORKOUT_MOODS,
   parseWorkoutMood,
@@ -54,23 +54,6 @@ function mapRoutine(r: Row): Routine {
 
 // Flutter builds a map keyed by week/day. Later rows replace earlier versions.
 const currentDays = "SELECT MAX(id) FROM local_training_days GROUP BY routine_id, week, day"
-
-function normalizeAction(raw: Partial<TrainingAction> & { name?: string; targetRestSeconds?: number }): TrainingAction {
-  const recordMode = normalizeRecordMode(raw.recordMode)
-  return {
-    exerciseName: String(raw.exerciseName ?? raw.name ?? "").trim(),
-    exerciseId: raw.exerciseId ?? null,
-    exerciseSyncId: raw.exerciseSyncId ?? null,
-    targetSets: normalizeTargetSetsForRecordMode(recordMode, raw.targetSets),
-    targetReps: recordMode === "free" ? null : (raw.targetReps ?? null),
-    targetWeight: raw.targetWeight ?? null,
-    targetDurationSeconds:
-      recordMode === "free" ? (raw.targetDurationSeconds ?? 0) : null,
-    restSeconds: raw.restSeconds ?? raw.targetRestSeconds ?? null,
-    recordMode,
-    note: raw.note ?? "",
-  }
-}
 
 function mapTrainingDay(r: Row): TrainingDay {
   const rawActions = safeJsonParse<Partial<TrainingAction>[]>(r.actions_json, [])
@@ -337,7 +320,7 @@ export class LocalTrainingRepository {
 
     if (input.days) {
       for (const day of input.days) {
-        const actionsJson = JSON.stringify(day.actions.map(normalizeAction))
+        const actionsJson = JSON.stringify(day.actions.map(driftAction))
         const daySyncId = day.syncId || generateUuid()
         const routineIdExpr = `SELECT id FROM local_routines WHERE sync_id = '${syncId.replace(/'/g, "''")}'`
         steps.push({
@@ -394,8 +377,7 @@ export class LocalTrainingRepository {
     actions: Partial<TrainingAction>[]
   ): Promise<TrainingDay> {
     const now = nowUnixSeconds()
-    const normalized = actions.map(normalizeAction)
-    const actionsJson = JSON.stringify(normalized)
+    const actionsJson = JSON.stringify(actions.map(driftAction))
     const existing = await this.db.fetchOne<Row>(
       `SELECT * FROM local_training_days WHERE routine_id = ? AND week = ? AND day = ? AND id IN (${currentDays})`,
       [routineId, week, day]
@@ -532,7 +514,7 @@ export class LocalTrainingRepository {
           day.week,
           day.day,
           day.syncId,
-          JSON.stringify(day.actions),
+          JSON.stringify(day.actions.map(driftAction)),
           now,
           now,
         ],
@@ -944,7 +926,7 @@ export class LocalTrainingRepository {
         sql: `UPDATE local_workout_sessions
           SET actions_snapshot_json = ?, actions_customized = 1, sync_status = 'pending', updated_at = ?
           WHERE id = ?`,
-        args: [JSON.stringify(actions), now, sessionId],
+        args: [JSON.stringify(actions.map(driftAction)), now, sessionId],
       },
       {
         sql: "DELETE FROM local_workout_set_drafts WHERE session_id = ? AND action_index = ?",
@@ -958,7 +940,7 @@ export class LocalTrainingRepository {
         {
           syncId: session.syncId,
           actionsCustomized: true,
-          actionsSnapshot: actions,
+          actionsSnapshot: actions.map(driftAction),
           updatedAt: now,
         },
         now

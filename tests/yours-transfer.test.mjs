@@ -21,6 +21,7 @@ const hooks = registerHooks({
 const { migrateCustomExercisesDatabase, migrateLocalTrainingDatabase } = await import(
   "../src/Yours/data/schema.ts"
 )
+const { upgradeActionJson } = await import("../src/Yours/data/action-json.ts")
 const { LocalTrainingRepository } = await import("../src/Yours/data/training-repo.ts")
 const { CustomExerciseRepository } = await import("../src/Yours/data/exercise-repo.ts")
 const { createMemoryStore, PREF_KEYS, shouldBackupPreference } = await import(
@@ -223,6 +224,9 @@ test("backup v1 manifest excludes Keychain tokens and supports staged restore va
   assert.equal(check.valid, true)
   const appSettings = await fs.readText("/verify/settings/app_settings.json")
   const syncSettings = await fs.readText("/verify/settings/sync_settings.json")
+  assert.equal(JSON.parse(appSettings).sharedPreferences.yours_theme_mode, "dark")
+  assert.equal(JSON.parse(syncSettings).secretsIncluded, false)
+  assert.equal(res.manifest.databases.localTraining, "local_training.sqlite")
   assert.ok(!appSettings.includes("SUPER_SECRET_TOKEN"))
   assert.ok(!syncSettings.includes("SUPER_SECRET_TOKEN"))
 
@@ -261,10 +265,13 @@ test("Scripting skill links, prompts and documented JSON match the real Vault im
   await exportVault(fs, "/vault", training, library)
   const [file] = await fs.listDir("/vault/plans")
   const updated = JSON.parse(await fs.readText(`/vault/plans/${file}`))
-  updated.days[0].actions[0].targetSets = 5
+  assert.equal(updated.format, "yours-plan")
+  assert.equal(updated.weeks.length, 2)
+  assert.equal(updated.weeks[1].days[0].actions[0].reps, 12)
+  updated.weeks[0].days[0].actions[0].sets = 5
   await fs.writeText("/vault/inbox/update.plan.json", JSON.stringify(updated))
   await fs.writeText("/vault/inbox/wrong.plan.json", JSON.stringify({ name: plan.name, weeks: [{ week: 1, days: plan.days }] }))
-  await fs.writeText("/vault/inbox/wrong.exercise.json", JSON.stringify({ format: "yours-exercise", name: "旧版动作" }))
+  await fs.writeText("/vault/inbox/wrong.exercise.json", JSON.stringify({ format: "yours-exercise", formatVersion: 2, name: "不支持的版本" }))
   const second = await importVaultInbox(fs, "/vault", training, library)
   assert.equal(second.importedPlans, 1)
   assert.equal(second.importedExercises, 0)
@@ -272,7 +279,62 @@ test("Scripting skill links, prompts and documented JSON match the real Vault im
   assert.ok(await fs.exists("/vault/inbox/wrong.plan.json"))
   assert.equal((await training.listRoutines()).length, 1)
   assert.equal((await training.listDaysForRoutine(routine.id))[0].actions[0].targetSets, 5)
-  assert.equal((await training.getRoutine(routine.id)).totalWeeks, 1)
+  assert.equal((await training.getRoutine(routine.id)).totalWeeks, 2)
+})
+
+test("Drift action JSON, legacy migration, snapshots and repeated migration preserve identity", async () => {
+  const db = createMemDb()
+  await migrateLocalTrainingDatabase(db)
+  const repo = new LocalTrainingRepository(db)
+  const action = { exerciseName: "划船", targetSets: 2, targetReps: 9, restSeconds: 0, syncId: "act", exerciseSyncId: "ex" }
+  const plan = await repo.saveRoutine({ name: "旧库", days: [{ week: 1, day: 1, name: "D1", actions: [action] }] })
+  const [day] = await repo.listDaysForRoutine(plan.id)
+  const session = await repo.startSessionFromDay(plan.id, day.id)
+  const read = async () => (await db.fetchOne("SELECT actions_snapshot_json AS raw FROM local_workout_sessions")).raw
+  const [saved] = JSON.parse(await read())
+  assert.deepEqual(saved, { name: "划船", targetSets: 2, targetReps: 9, targetRestSeconds: 0, syncId: "act", exerciseSyncId: "ex" })
+  await db.execute("UPDATE local_training_days SET actions_json = ?", [JSON.stringify([action])])
+  await db.execute("UPDATE local_workout_sessions SET actions_snapshot_json = ?", [JSON.stringify([{...action, restSeconds: 125}])])
+  await upgradeActionJson(db)
+  const once = await read()
+  await upgradeActionJson(db)
+  assert.equal(await read(), once)
+  assert.deepEqual(JSON.parse(once), [{ ...saved, targetRestSeconds: 125 }])
+  assert.deepEqual((await repo.listDaysForRoutine(plan.id))[0], day)
+  assert.equal((await repo.getSession(session.id)).actionsSnapshot[0].restSeconds, 125)
+  assert.equal(await db.schemaVersion(), 11)
+})
+
+test("Flutter Vault standard/free actions, multi-week upsert, namesake safety and progress", async () => {
+  const fs = createMemFs(), tDb = createMemDb(), eDb = createMemDb()
+  await migrateLocalTrainingDatabase(tDb)
+  await migrateCustomExercisesDatabase(eDb)
+  const training = new LocalTrainingRepository(tDb), library = new CustomExerciseRepository(eDb)
+  await library.seedIfEmpty([{ remoteId: 73, chineseName: "杠铃卧推", bodyPart: "胸" }])
+  const other = await training.saveRoutine({ name: "不同设备同 ID" })
+  const weeks = Array.from({length: 12}, (_, w) => ({ week: w + 1, days: Array.from({length: 7}, (_, d) => ({
+    day: d + 1, name: `D${d+1}`, actions: [
+      { exercise: "Bench Press", sets: 4, reps: "6-8", weight: 40+w+d, restSeconds: 120 },
+      { exercise: "走路", recordMode: "free", durationSeconds: 1200, sets: 1 },
+    ],
+  })) }))
+  const plan = { format: "yours-plan", formatVersion: 1, id: other.id, name: "多周", totalWeeks: 12, daysPerWeek: 7, completedWeeks: [1], archived: true, weeks }
+  await fs.writeText("/v/inbox/a.exercise.json", JSON.stringify({ format: "yours-exercise", name: "走路", category1: "有氧", category2: "自重" }))
+  await fs.writeText("/v/inbox/b.plan.json", JSON.stringify(plan))
+  assert.equal((await importVaultInbox(fs, "/v", training, library)).importedPlans, 1)
+  assert.equal((await training.getRoutine(other.id)).name, "不同设备同 ID")
+  const r = (await training.listRoutines()).find(x => x.name === "多周")
+  const days = await training.listDaysForRoutine(r.id)
+  assert.equal(days.length, 84)
+  for (const d of days) {
+    const [a,b] = d.actions
+    assert.deepEqual([a.exerciseName,a.targetReps,a.targetWeight,a.restSeconds,b.targetDurationSeconds], ["built_in:bench_press",6,38+d.week+d.day,120,1200])
+  }
+  await fs.writeText("/v/inbox/c.plan.json", JSON.stringify({ ...plan, action: "update", matchName: "多周", name: "改名", archived: false, completedWeeks: [] }))
+  assert.equal((await importVaultInbox(fs, "/v", training, library)).importedPlans, 1)
+  const next = await training.getRoutine(r.id)
+  assert.deepEqual([next.name,next.archived,next.completedWeeks], ["改名",true,[1]])
+  assert.equal((await training.listDaysForRoutine(r.id)).length, 84)
 })
 
 test("vault v1 exports and imports exercises before plans, archiving only succeeded files", async () => {
@@ -473,15 +535,15 @@ test(
     }
     const prefs = JSON.parse(read("settings/app_settings.json")).sharedPreferences
     if (prefs) {
-      assert.equal(store.get(PREF_KEYS.themeMode), prefs.yours_theme_mode)
-      assert.equal(store.get(PREF_KEYS.locale), prefs.yours_locale)
+      assert.equal(store.get(PREF_KEYS.themeMode), prefs.yours_theme_mode ?? null)
+      assert.equal(store.get(PREF_KEYS.locale), prefs.yours_locale ?? null)
       assert.equal(
         store.get(PREF_KEYS.volumeRange),
-        prefs["profile.volumeRange"] ?? prefs["flutter.profile.volumeRange"],
+        prefs["profile.volumeRange"] ?? prefs["flutter.profile.volumeRange"] ?? null,
       )
       assert.equal(
         store.get(PREF_KEYS.homeShowCalendar),
-        prefs["home.widgets.calendar"] ?? prefs["flutter.home.widgets.calendar"],
+        prefs["home.widgets.calendar"] ?? prefs["flutter.home.widgets.calendar"] ?? null,
       )
     }
     t.diagnostic(JSON.stringify(plans.filter((p) => !p.archived).map((p) => p.scheduledDays)))

@@ -2,7 +2,9 @@
 // Mirrors Flutter Yours yours_vault_{service,export,import,exercise_import}.dart.
 
 import type { CustomExerciseRepository } from "../data/exercise-repo"
-import type { TrainingAction } from "../data/models"
+import { EXERCISE_SEED_ITEMS } from "../assets/exercise-seed"
+import { parsePlan, importExercises, exerciseKey, vaultAction } from "./vault-codec"
+import type { TrainingDay } from "../data/models"
 import { formatLocalDateKey } from "../data/models"
 import type { LocalTrainingRepository } from "../data/training-repo"
 import { joinPath } from "./backup-v1"
@@ -74,22 +76,24 @@ export async function exportVault(
   const routines = await trainingRepo.listRoutines({ includeArchived: true, includeDeleted: false })
   for (const r of routines) {
     const days = await trainingRepo.listDaysForRoutine(r.id)
+    const weeks = new Map<number, TrainingDay[]>()
+    for (const d of days) {
+      if (!weeks.has(d.week)) weeks.set(d.week, [])
+      weeks.get(d.week)!.push(d)
+    }
     const planPayload = {
-      format: VAULT_FORMAT,
-      kind: "plan",
-      schemaVersion: VAULT_VERSION,
-      syncId: r.syncId,
+      format: "yours-plan",
+      formatVersion: VAULT_VERSION,
+      id: r.id,
+      syncStatus: r.syncStatus,
       name: r.name,
       totalWeeks: r.totalWeeks,
       daysPerWeek: r.daysPerWeek,
       archived: r.archived,
       completedWeeks: r.completedWeeks,
-      days: days.map((d) => ({
-        syncId: d.syncId,
-        week: d.week,
-        day: d.day,
-        name: d.name,
-        actions: d.actions,
+      weeks: Array.from(weeks, ([week, group]) => ({
+        week,
+        days: group.map(d => ({ id: d.id, day: d.day, name: d.name, actions: d.actions.map(vaultAction) })),
       })),
     }
     const fileName = `${safeSlug(r.name)}-${r.id}.plan.json`
@@ -97,7 +101,7 @@ export async function exportVault(
   }
 
   // Export workout logs by year/month
-  const allSessions = await trainingRepo.listAllSessionsWithLogs()
+  const allSessions = (await trainingRepo.listAllSessionsWithLogs()).filter(item => item.logs.length > 0)
   for (const item of allSessions) {
     const { session, logs } = item
     const dateKey = formatLocalDateKey(session.startedAt)
@@ -105,27 +109,33 @@ export async function exportVault(
     const monthDir = joinPath(logsDir, year, month)
     await fs.mkdir(monthDir)
     const payload = {
-      format: VAULT_FORMAT,
-      kind: "workout",
-      schemaVersion: VAULT_VERSION,
-      syncId: session.syncId,
+      format: "yours-workout",
+      formatVersion: VAULT_VERSION,
+      id: session.id,
+      routineId: session.routineId,
+      dayId: session.dayId,
       routineName: session.routineNameSnapshot,
       dayName: session.dayNameSnapshot,
       startedAt: new Date(session.startedAt * 1000).toISOString(),
       endedAt: session.endedAt ? new Date(session.endedAt * 1000).toISOString() : null,
-      mood: session.mood,
+      mood: session.mood || undefined,
       note: session.note,
-      actionsSnapshot: session.actionsSnapshot,
-      logs: logs.map((l) => ({
-        syncId: l.syncId,
-        exerciseName: l.exerciseName,
-        actionIndex: l.actionIndex,
+      incomplete: session.note.includes("未完成训练计划"),
+      logs: logs.sort((a,b) => a.createdAt - b.createdAt || a.setIndex - b.setIndex).map((l) => ({
+        id: l.id,
+        exercise: l.exerciseName,
         setIndex: l.setIndex,
-        recordMode: l.recordMode,
+        recordMode: l.recordMode === "free" ? "free" : undefined,
+        createdAt: new Date(l.createdAt * 1000).toISOString(),
+        rir: l.rir,
+        hasActualValues: l.hasActualValues || undefined,
+        actualWeight: l.actualWeight ?? undefined,
+        actualReps: l.actualReps ?? undefined,
+        actualDurationSeconds: l.actualDurationSeconds ?? undefined,
         weight: l.weight,
         reps: l.reps,
         durationSeconds: l.durationSeconds,
-        restSeconds: l.restSeconds,
+        restSeconds: l.restSeconds ?? undefined,
         note: l.note,
       })),
     }
@@ -139,11 +149,11 @@ export async function exportVault(
     joinPath(exercisesDir, "custom-exercises.json"),
     JSON.stringify(
       {
-        format: VAULT_FORMAT,
-        kind: "exercises",
-        schemaVersion: VAULT_VERSION,
-        exportedAt,
-        exercises,
+        format: "yours-custom-exercises",
+        formatVersion: VAULT_VERSION,
+        exercises: exercises.map(({ syncId, createdAt, updatedAt, ...row }) => ({
+          ...row, createdAt: new Date(createdAt * 1000).toISOString(), updatedAt: new Date(updatedAt * 1000).toISOString(),
+        })),
       },
       null,
       2
@@ -159,17 +169,21 @@ export async function exportVault(
     )
   }
 
+  const reportReadme = joinPath(reportsDir, "README.txt")
+  if (!(await fs.exists(reportReadme))) await fs.writeText(reportReadme, "Yours Vault reports\n")
   await fs.writeText(
     joinPath(vaultDir, "manifest.json"),
     JSON.stringify(
       {
         format: VAULT_FORMAT,
-        version: VAULT_VERSION,
+        formatVersion: VAULT_VERSION,
+        appName: "Yours",
         exportedAt,
-        counts: {
+        contains: {
           plans: routines.length,
           workouts: allSessions.length,
-          exercises: exercises.length,
+          customExercises: exercises.length,
+          reports: true,
         },
         directories: {
           plans: "plans",
@@ -224,30 +238,7 @@ export async function importVaultInbox(
   for (const fileName of exerciseFiles) {
     const src = joinPath(inboxDir, fileName)
     try {
-      const parsed = JSON.parse(await fs.readText(src)) as Record<string, unknown>
-      if (parsed.format === "yours-exercise") {
-        throw new Error("请用 $yours-scripting 生成脚本版动作文件")
-      }
-      const items = Array.isArray(parsed.exercises)
-        ? (parsed.exercises as Record<string, unknown>[])
-        : [parsed]
-      for (const item of items) {
-        const chineseName = String(item.chineseName ?? item.name ?? "").trim()
-        if (!chineseName) {
-          throw new Error("缺少动作名称 chineseName/name")
-        }
-        await exerciseRepo.saveExercise({
-          syncId: typeof item.syncId === "string" ? item.syncId : undefined,
-          chineseName,
-          englishName: typeof item.englishName === "string" ? item.englishName : "",
-          bodyPart: typeof item.bodyPart === "string" ? item.bodyPart : "未分类",
-          equipment: typeof item.equipment === "string" ? item.equipment : "",
-          primaryMuscles: typeof item.primaryMuscles === "string" ? item.primaryMuscles : "",
-          description: typeof item.description === "string" ? item.description : "",
-          isCustom: true,
-        })
-        result.importedExercises += 1
-      }
+      result.importedExercises += await importExercises(JSON.parse(await fs.readText(src)), exerciseRepo)
       await fs.move(src, joinPath(importedDir, fileName))
       result.importedFiles.push(fileName)
       result.fileResults.push({
@@ -272,46 +263,18 @@ export async function importVaultInbox(
   const knownExercises = await exerciseRepo.listExercises()
   const knownNames = new Set<string>()
   for (const ex of knownExercises) {
-    if (ex.chineseName) knownNames.add(ex.chineseName.trim().toLowerCase())
-    if (ex.englishName) knownNames.add(ex.englishName.trim().toLowerCase())
+    knownNames.add(exerciseKey(ex.chineseName))
+    if (ex.englishName) knownNames.add(exerciseKey(ex.englishName))
+    const seed = EXERCISE_SEED_ITEMS.find(s => s.remoteId === ex.remoteId)
+    if (seed) knownNames.add(exerciseKey(seed.key))
   }
 
   for (const fileName of planFiles) {
     const src = joinPath(inboxDir, fileName)
     try {
-      const parsed = JSON.parse(await fs.readText(src)) as {
-        syncId?: string
-        name?: string
-        totalWeeks?: number
-        daysPerWeek?: number
-        archived?: boolean
-        completedWeeks?: number[]
-        days?: {
-          syncId?: string
-          week: number
-          day: number
-          name: string
-          actions: (Partial<TrainingAction> & { name?: string })[]
-        }[]
-      }
-      const name = String(parsed.name ?? "").trim()
-      if (!name) throw new Error("缺少计划名称 name")
-
-      if ("weeks" in parsed || !Array.isArray(parsed.days) || !parsed.days.length) {
-        throw new Error("请用 $yours-scripting 生成包含 days 的脚本版计划")
-      }
-      const missingExercises: string[] = []
-      for (const d of parsed.days) {
-        for (const a of d.actions ?? []) {
-          const exName = String(a.exerciseName ?? a.name ?? "").trim()
-          if (!exName || "sets" in a || "reps" in a || "durationSeconds" in a || "weight" in a) {
-            throw new Error("请用 $yours-scripting 生成脚本版训练动作")
-          }
-          if (knownExercises.length > 0 && !knownNames.has(exName.toLowerCase())) {
-            if (!missingExercises.includes(exName)) missingExercises.push(exName)
-          }
-        }
-      }
+      const plan = await parsePlan(JSON.parse(await fs.readText(src)), trainingRepo)
+      const missingExercises = [...new Set(plan.days.flatMap(d => d.actions.map(a => a.exerciseName)))]
+        .filter(name => !knownNames.has(exerciseKey(name)))
       if (missingExercises.length > 0) {
         result.fileResults.push({
           fileName,
@@ -323,31 +286,7 @@ export async function importVaultInbox(
         continue
       }
 
-      // Match existing routine by syncId or unique name to preserve history
-      let existingId: number | undefined
-      if (parsed.syncId) {
-        const bySync = await trainingRepo.getRoutineBySyncId(parsed.syncId)
-        if (bySync) existingId = bySync.id
-      }
-      if (existingId == null) {
-        const all = await trainingRepo.listRoutines({ includeArchived: true })
-        const matches = all.filter((r) => r.name.trim().toLowerCase() === name.toLowerCase())
-        if (matches.length > 1) {
-          throw new Error(`存在多个同名计划「${name}」，请提供 syncId 以避免歧义`)
-        }
-        if (matches.length === 1) existingId = matches[0].id
-      }
-
-      await trainingRepo.saveRoutine({
-        id: existingId,
-        syncId: parsed.syncId,
-        name,
-        totalWeeks: parsed.totalWeeks ?? 4,
-        daysPerWeek: parsed.daysPerWeek ?? 4,
-        archived: parsed.archived ?? false,
-        completedWeeks: parsed.completedWeeks ?? [],
-        days: parsed.days,
-      })
+      await trainingRepo.saveRoutine(plan)
       result.importedPlans += 1
       await fs.move(src, joinPath(importedDir, fileName))
       result.importedFiles.push(fileName)

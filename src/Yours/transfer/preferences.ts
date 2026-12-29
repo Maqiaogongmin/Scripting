@@ -141,13 +141,13 @@ export function readSyncSettingsForBackup(
   return {
     schemaVersion: 2,
     protocolVersion,
-    exportedAt: createdAtIso,
-    deviceId: getOrCreateDeviceId(store),
-    serverUrl: store.get<string>(PREF_KEYS.serverUrl) ?? "",
-    enabled: Boolean(store.get<boolean>(PREF_KEYS.serverEnabled) ?? false),
-    lastCursor: Number(store.get<number>(PREF_KEYS.serverLastCursor) ?? 0),
-    lastSyncAt: store.get<string>(PREF_KEYS.serverLastSyncAt) ?? null,
-    // Token deliberately excluded — stored in Keychain only
+    mode: "local",
+    serverBackupEnabled: false,
+    incrementalSyncEnabled: false,
+    identityMode: "syncId",
+    serverEventCursor: Number(store.get<number>(PREF_KEYS.serverLastCursor) ?? 0),
+    createdAt: createdAtIso,
+    secretsIncluded: false,
   }
 }
 

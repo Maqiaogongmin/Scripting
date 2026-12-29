@@ -27,8 +27,10 @@ export interface BackupManifest {
   format: typeof BACKUP_FORMAT
   formatVersion: typeof BACKUP_FORMAT_VERSION
   createdAt: string
-  app: string
-  protocolVersion: number
+  databases: { localTraining: string; customExercises: string }
+  contains: Record<string, boolean>
+  settingsSchemaVersion: number
+  syncSchemaVersion: number
   files: BackupManifestFileEntry[]
 }
 
@@ -67,15 +69,19 @@ export function looksLikeZipBytes(bytes: Uint8Array): boolean {
 
 export async function buildBackupManifest(
   entries: BackupManifestFileEntry[],
-  createdAtIso: string,
-  protocolVersion = 2
+  createdAtIso: string
 ): Promise<BackupManifest> {
   return {
     format: BACKUP_FORMAT,
     formatVersion: BACKUP_FORMAT_VERSION,
     createdAt: createdAtIso,
-    app: "Yours-Scripting",
-    protocolVersion,
+    databases: { localTraining: TRAINING_DB_FILENAME, customExercises: EXERCISE_DB_FILENAME },
+    contains: {
+      trainingPlans: true, trainingRecords: true, customExercises: true, exerciseImages: true,
+      appSettings: true, syncSettings: true, secrets: false,
+    },
+    settingsSchemaVersion: 1,
+    syncSchemaVersion: 2,
     files: entries,
   }
 }
@@ -232,7 +238,16 @@ export async function createBackupZip(options: CreateBackupOptions): Promise<Cre
   }
 
   // Settings (schema 1 & schema 2 — no tokens)
-  const appSettingsText = JSON.stringify(readAppSettingsForBackup(store), null, 2)
+  const settings = readAppSettingsForBackup(store)
+  const appSettingsText = JSON.stringify({
+    schemaVersion: 1, exportedAt: createdAt,
+    sharedPreferences: {
+      yours_theme_mode: settings.themeMode, yours_locale: settings.locale,
+      "profile.volumeRange": settings.volumeRange,
+      "home.widgets.calendar": settings.homeCalendar.showCalendar,
+    },
+    extra: settings.extra,
+  }, null, 2)
   const appSettingsPath = joinPath(settingsStaging, "app_settings.json")
   await fs.writeText(appSettingsPath, appSettingsText)
   await registerFile("settings/app_settings.json", appSettingsPath)
@@ -246,7 +261,7 @@ export async function createBackupZip(options: CreateBackupOptions): Promise<Cre
   await fs.writeText(syncSettingsPath, syncSettingsText)
   await registerFile("settings/sync_settings.json", syncSettingsPath)
 
-  const manifest = await buildBackupManifest(manifestEntries, createdAt, protocolVersion)
+  const manifest = await buildBackupManifest(manifestEntries, createdAt)
   await fs.writeText(joinPath(staging, "manifest.json"), JSON.stringify(manifest, null, 2))
 
   if (await fs.exists(outputZipPath)) {

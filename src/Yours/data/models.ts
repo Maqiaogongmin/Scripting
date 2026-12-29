@@ -31,6 +31,7 @@ export function normalizeTargetSetsForRecordMode(
 }
 
 export interface TrainingAction {
+  syncId?: string
   exerciseName: string
   exerciseId?: number | null
   exerciseSyncId?: string | null

@@ -1,6 +1,7 @@
 // Scripting host adapters for Storage, SQLite, FileManager, Crypto, and Keychain.
 // Only imported by index.tsx so pure business modules remain directly testable in Node.
 
+import { upgradeActionJson } from "../data/action-json"
 import { wrapScriptingDatabase, type DbExecutor } from "../data/db"
 import {
   migrateCustomExercisesDatabase,
@@ -151,6 +152,7 @@ export async function openYoursDatabases(dataDir: string): Promise<{
 
   await migrateLocalTrainingDatabase(trainingDb)
   await migrateCustomExercisesDatabase(exerciseDb)
+  await upgradeActionJson(trainingDb)
 
   return { trainingDb, exerciseDb }
 }
