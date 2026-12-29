@@ -69,7 +69,6 @@ import {
   joinPath,
   activeDataDir,
   restoreLive,
-  TRAINING_DB_FILENAME,
 } from "./transfer/backup-v1"
 import {
   getOrCreateDeviceId,
@@ -213,7 +212,6 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
   const [repos, setRepos] = useState<{
     trainingRepo: LocalTrainingRepository
     exerciseRepo: CustomExerciseRepository
-    vacuumSnapshot: (dbName: string, targetPath: string) => Promise<void>
     controller: WorkoutSessionController
     lifecycle: ReturnType<typeof watchWorkout>
   } | null>(null)
@@ -293,11 +291,7 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
           controller.load(session, logs, drafts, resumable.point)
         }
         lifecycle.bind(controller, resumable?.point?.visible === true)
-        const vacuumSnapshot = async (dbName: string, targetPath: string) => {
-          const db = dbName === TRAINING_DB_FILENAME ? trainingDb : exerciseDb
-          await db.execute("VACUUM INTO ?", [targetPath])
-        }
-        setRepos({ trainingRepo, exerciseRepo, controller, lifecycle, vacuumSnapshot })
+        setRepos({ trainingRepo, exerciseRepo, controller, lifecycle })
         const pending = await refreshAll(trainingRepo, exerciseRepo)
         setReady(true)
 
@@ -311,7 +305,6 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
             tempDir,
             outputZipPath: autoZip,
             store,
-            vacuumSnapshot,
           }).catch(() => {})
         }
 
@@ -397,7 +390,7 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
     )
   }
 
-  const { trainingRepo, exerciseRepo, controller, lifecycle, vacuumSnapshot } = repos
+  const { trainingRepo, exerciseRepo, controller, lifecycle } = repos
 
   const activeSummary = controller.isActive
     ? (() => {
@@ -461,7 +454,6 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
         dataDir,
         tempDir,
         outputZipPath: zipPath,
-        vacuumSnapshot,
         store,
       })
       store.set(PREF_KEYS.lastBackupAt, new Date().toISOString())
@@ -491,7 +483,6 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
         dataDir,
         tempDir,
         outputZipPath: zipPath,
-        vacuumSnapshot,
         store,
       })
       const nowIso = new Date().toISOString()
@@ -539,7 +530,6 @@ function YoursApp({ isLandscapeTablet, width, dataDir, reload }: { isLandscapeTa
         dataDir,
         tempDir,
         outputZipPath: safetyZip,
-        vacuumSnapshot,
         store,
       })
       await restoreLive(backupFs, getYoursDataDir(), tempDir, picked.path, store, async dir => {

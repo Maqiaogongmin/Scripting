@@ -13,6 +13,8 @@ export const BACKUP_FORMAT = "yours-backup"
 export const BACKUP_FORMAT_VERSION = 1
 export const TRAINING_DB_FILENAME = "local_training.sqlite"
 export const EXERCISE_DB_FILENAME = "custom_exercises.sqlite"
+const DATABASES = [TRAINING_DB_FILENAME, EXERCISE_DB_FILENAME]
+const DB_SUFFIXES = ["", "-wal", "-shm"]
 export const STAGED_RESTORE_META_FILE = "pending-restore.json"
 export const SAFETY_BACKUP_FILENAME = "yours-restore-safety.zip"
 
@@ -175,7 +177,6 @@ export interface CreateBackupOptions {
   tempDir: string
   outputZipPath: string
   store: KeyValueStore
-  vacuumSnapshot?: (dbName: string, targetPath: string) => Promise<void>
   protocolVersion?: number
 }
 
@@ -187,11 +188,11 @@ export interface CreateBackupResult {
 }
 
 /**
- * Exports a consistent yours-backup v1 ZIP using VACUUM INTO snapshots when available.
+ * Exports a yours-backup v1 ZIP with the same database files as Flutter.
  * Excludes Keychain tokens and non-backupable preferences automatically.
  */
 export async function createBackupZip(options: CreateBackupOptions): Promise<CreateBackupResult> {
-  const { fs, dataDir, tempDir, outputZipPath, store, vacuumSnapshot } = options
+  const { fs, dataDir, tempDir, outputZipPath, store } = options
   const protocolVersion = options.protocolVersion ?? 2
   const createdAt = new Date().toISOString()
   const staging = joinPath(tempDir, `yours-backup-${Date.now()}`)
@@ -210,20 +211,17 @@ export async function createBackupZip(options: CreateBackupOptions): Promise<Cre
     manifestEntries.push({ path: relPath, bytes: bytes.length, length: bytes.length, sha256 })
   }
 
-  // Databases (VACUUM INTO preferred for consistent snapshot without WAL/SHM drift)
-  for (const dbName of [TRAINING_DB_FILENAME, EXERCISE_DB_FILENAME]) {
-    const target = joinPath(dbStaging, dbName)
-    if (vacuumSnapshot) {
-      await vacuumSnapshot(dbName, target)
-    } else {
-      const src = joinPath(dataDir, dbName)
-      if (await fs.exists(src)) {
-        await fs.writeBytes(target, await fs.readBytes(src))
-      }
-    }
-    if (await fs.exists(target)) {
-      await registerFile(`databases/${dbName}`, target)
-    }
+  // Scripting wraps execute in a transaction. Copy the files together so
+  // commits still in the WAL are included without running VACUUM.
+  for (const dbName of DATABASES) {
+    await Promise.all(DB_SUFFIXES.map(async suffix => {
+      const name = dbName + suffix
+      const src = joinPath(dataDir, name)
+      if (suffix && !(await fs.exists(src))) return
+      const target = joinPath(dbStaging, name)
+      await fs.writeBytes(target, await fs.readBytes(src))
+      await registerFile(`databases/${name}`, target)
+    }))
   }
 
   // Exercise images
@@ -385,8 +383,8 @@ export async function applyStagedRestoreIfPending(
     }
 
     // Back up current DB file families before deleting
-    for (const dbName of [TRAINING_DB_FILENAME, EXERCISE_DB_FILENAME]) {
-      for (const suffix of ["", "-wal", "-shm"]) {
+    for (const dbName of DATABASES) {
+      for (const suffix of DB_SUFFIXES) {
         const current = joinPath(dataDir, dbName + suffix)
         if (await fs.exists(current)) {
           await fs.writeBytes(joinPath(safetyDir, dbName + suffix), await fs.readBytes(current))
@@ -395,8 +393,8 @@ export async function applyStagedRestoreIfPending(
     }
 
     // Remove old DB families cleanly (including stale -wal / -shm)
-    for (const dbName of [TRAINING_DB_FILENAME, EXERCISE_DB_FILENAME]) {
-      for (const suffix of ["", "-wal", "-shm"]) {
+    for (const dbName of DATABASES) {
+      for (const suffix of DB_SUFFIXES) {
         const current = joinPath(dataDir, dbName + suffix)
         if (await fs.exists(current)) await fs.remove(current)
       }
@@ -452,8 +450,8 @@ export async function applyStagedRestoreIfPending(
     return { applied: true, restoredFiles }
   } catch (err) {
     // Roll back DB families from safety directory
-    for (const dbName of [TRAINING_DB_FILENAME, EXERCISE_DB_FILENAME]) {
-      for (const suffix of ["", "-wal", "-shm"]) {
+    for (const dbName of DATABASES) {
+      for (const suffix of DB_SUFFIXES) {
         const backupFile = joinPath(safetyDir, dbName + suffix)
         if (await fs.exists(backupFile)) {
           await fs.writeBytes(joinPath(dataDir, dbName + suffix), await fs.readBytes(backupFile))

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import crypto from "node:crypto"
-import { readFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs"
 import { registerHooks } from "node:module"
 import { DatabaseSync } from "node:sqlite"
 import test from "node:test"
@@ -165,6 +166,41 @@ function createMemFs() {
     },
   }
 }
+
+test("safety backup retains committed WAL rows in both live databases", async t => {
+  const dir = mkdtempSync(tmpdir() + "/yours-wal-")
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const fs = createMemFs()
+  const names = ["local_training.sqlite", "custom_exercises.sqlite"]
+  for (const name of names) {
+    const path = dir + "/" + name
+    const db = new DatabaseSync(path)
+    try {
+      db.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE records(id); PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO records VALUES(42)")
+      for (const suffix of ["", "-wal", "-shm"]) {
+        await fs.writeBytes("/data/" + name + suffix, readFileSync(path + suffix))
+      }
+    } finally {
+      db.close()
+    }
+  }
+  await createBackupZip({ fs, dataDir: "/data", tempDir: "/tmp", outputZipPath: "/safety.zip", store: createMemoryStore() })
+  await fs.unzip("/safety.zip", "/out")
+  const result = await validateExtractedBackup(fs, "/out")
+  assert.equal(result.valid, true)
+  for (const file of result.dbFiles) {
+    writeFileSync(dir + "/copy-" + file, await fs.readBytes("/out/databases/" + file))
+  }
+  for (const name of names) {
+    const db = new DatabaseSync(dir + "/copy-" + name)
+    try {
+      assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok")
+      assert.equal(db.prepare("SELECT id FROM records").get().id, 42)
+    } finally {
+      db.close()
+    }
+  }
+})
 
 test("live restore activates only readable databases and preserves the open files", async (t) => {
   t.mock.method(Date, 'now', () => 1700000000000)
