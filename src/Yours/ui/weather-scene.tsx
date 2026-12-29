@@ -1,7 +1,7 @@
 // Scripting TimelineCanvas / static Canvas renderer for the 5 Yours mood weather scenes.
 // Delegates all physics and palette math to ./weather-engine so frames never trigger React re-renders.
 
-import { Canvas, TimelineCanvas, useMemo, type CanvasProps } from "scripting"
+import { Canvas, Device, TimelineCanvas, useMemo, type CanvasProps } from "scripting"
 import type { WorkoutMood } from "../data/models"
 import { moodOrbit } from "./mood-orbit"
 import { moodPNG } from "../assets/mood"
@@ -47,6 +47,8 @@ const POSTER_EMO_SPECS = [
   { x0: 262, y0: 196, size: 128, ax: 12, ay: 8, period: 12 },
 ] as const
 
+const macHost = Device.isiOSAppOnMac || Device.systemName === "macOS"
+
 function drawHeroMoodEmojis(
   ctx: Parameters<CanvasProps["draw"]>[0],
   w: number,
@@ -62,12 +64,12 @@ function drawHeroMoodEmojis(
     const s = specs[k]
     const phase = k * 1.7
     const omega = (2 * Math.PI) / s.period
-    const orbit = poster ? null : moodOrbit(w, height, k, s.size)
+    const orbit = macHost && !poster ? moodOrbit(w, height, k, s.size) : null
     const size = orbit?.size ?? s.size * scale
     const dx = Math.min(s.ax, orbit?.travel ?? s.ax) * Math.sin(t * omega + phase)
     const dy = Math.min(s.ay, orbit?.travel ?? s.ay) * Math.cos(0.8 * t * omega + phase)
-    const cx = orbit ? orbit.x + dx : (s.x0 + dx) * scale + size / 2
-    const cy = orbit ? bottom - height + orbit.y + dy : (s.y0 + dy) * scale * 1.24 + 14 + size / 2
+    const cx = orbit ? orbit.x + dx : (poster ? (s.x0 + dx) * scale : s.x0 * (w / 390) + dx) + size / 2
+    const cy = orbit ? bottom - height + orbit.y + dy : (poster ? (s.y0 + dy) * scale * 1.24 + 14 : s.y0 + dy) + size / 2
     const angle = ((6 * Math.PI) / 180) * Math.sin(0.6 * t * omega + phase)
     ctx.save()
     ctx.translate(cx, cy)
