@@ -5,6 +5,7 @@ import { exerciseLabel } from "../assets/exercise-seed"
 import {
   Button,
   Circle,
+  DragGesture,
   GeometryReader,
   HStack,
   Image,
@@ -389,6 +390,17 @@ export function HomePage({
           ) : null}
 
           {showCalendar ? (
+            <VStack spacing={0}
+              contentShape={{ type: "rect", cornerRadius: 26 }}
+              simultaneousGesture={DragGesture({ minDistance: 14, coordinateSpace: "global" }).onEnded(({ translation, velocity }) => {
+                const dx = translation.width
+                if (Math.abs(dx) < Math.max(14, Math.abs(translation.height) * 1.5)) return
+                const flick = Math.sign(dx) * velocity.width > 400
+                if (!flick && Math.abs(dx) < daySize * 1.2) return
+                HapticFeedback.selection()
+                shiftMonth(dx < 0 ? 1 : -1)
+              })}
+            >
             <YoursGlassCard glass={false} radius={26} padding={16} palette={palette}>
               <HStack spacing={10}>
                 <Text font={18} fontWeight="heavy" fontWidth="condensed" foregroundStyle={palette.fg}>
@@ -533,6 +545,7 @@ export function HomePage({
                 })}
               </LazyVGrid>
             </YoursGlassCard>
+            </VStack>
           ) : null}
 
           {activeSessionSummary ? (

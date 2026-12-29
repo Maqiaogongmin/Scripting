@@ -185,8 +185,6 @@ export function WorkoutModePage({
   onMinimize: () => void
   onFinished: (options?: { openPoster?: boolean }) => Promise<void>
 }) {
-  const [dragX, setDragX] = useState(0)
-  const [scrubPos, setScrubPos] = useState<number | null>(null)
   const [, setTick] = useState(0)
   const [replacingIndex, setReplacingIndex] = useState<number | null>(null)
   const [pendingReplacement, setPendingReplacement] = useState<PendingReplacement | null>(null)
@@ -557,6 +555,19 @@ export function WorkoutModePage({
         const summaryLeft = (viewW - summaryMaxW) / 2
         const moodBarWidth = Math.max(0, summaryMaxW - 44)
 
+        // Reuse card bodies only for this data snapshot and geometry.
+        const previews = new Map<number, ReturnType<typeof renderCardInterior>>()
+        function preview(index: number) {
+          const cached = previews.get(index)
+          if (cached) return cached
+          const body = renderCardInterior(cards[index], cardStageW, cardHeight, false)
+          previews.set(index, body)
+          return body
+        }
+
+        return <WorkoutMotion render={renderFrame} />
+
+        function renderFrame({ dragX, setDragX, scrubPos, setScrubPos }: MotionFrame) {
         const effectivePos = scrubPos ?? deckPosition(currentIdx, dragX, cardStageW, cards.length)
         const parallaxDx = (currentIdx - effectivePos) * 70
         const previewIndex = Math.max(0, Math.min(cards.length - 1, Math.round(effectivePos)))
@@ -843,10 +854,10 @@ export function WorkoutModePage({
                       allowsHitTesting={interactive}
                       simultaneousGesture={DragGesture({ minDistance: 10, coordinateSpace: "global" })
                         .onChanged((val) => {
-                          const dx = val.translation.width
+                          const dx = Math.round(val.translation.width)
                           const dy = val.translation.height
                           if (dragX === 0 && Math.abs(dy) > Math.abs(dx)) return
-                          setDragX(dx)
+                          if (dx !== dragX) setDragX(dx)
                         })
                         .onEnded((val) => {
                           if (
@@ -900,7 +911,7 @@ export function WorkoutModePage({
                               {contentOpacity > 0 ? (
                               <ZStack frame={{ width: cardStageW, height: cardHeight }} opacity={contentOpacity}>
                                 {/* Sharp editable card content */}
-                                {renderCardInterior(card, cardStageW, cardHeight, editable)}
+                                {editable ? renderCardInterior(card, cardStageW, cardHeight, true) : preview(index)}
 
                                 {/* Real Gaussian-blurred wavy water-level rest frost */}
                                 {resting ? <YoursWorkoutRestFrostLayer
@@ -1470,7 +1481,22 @@ export function WorkoutModePage({
             <MoodBurstOverlay controller={burst} />
           </ZStack>
         )
+        }
       }}
     </GeometryReader>
   )
+}
+
+// Drag samples should not rebuild the session models, summary or exercise labels.
+type MotionFrame = {
+  dragX: number
+  setDragX: (x: number) => void
+  scrubPos: number | null
+  setScrubPos: (pos: number | null) => void
+}
+
+function WorkoutMotion({ render }: { render: (frame: MotionFrame) => ReturnType<typeof ZStack> }) {
+  const [dragX, setDragX] = useState(0)
+  const [scrubPos, setScrubPos] = useState<number | null>(null)
+  return render({ dragX, setDragX, scrubPos, setScrubPos })
 }
