@@ -5,8 +5,11 @@ import { exerciseLabel } from "../assets/exercise-seed"
 import {
   Button,
   Circle,
+  Device,
   DragGesture,
-  gradient,
+  TimelineCanvas,
+  useMemo,
+  useRef,
   type VirtualNode,
   GeometryReader,
   HStack,
@@ -23,6 +26,7 @@ import {
   useState,
   useEffect,
 } from "scripting"
+import { dayTouch, FADE_MS, inkFrame, type DayInk } from "../ui/day-ink"
 import { PageScroll } from "../ui/page-scroll"
 import type { DailyTrainingRecord, SessionWithLogs, WorkoutMood } from "../data/models"
 import { formatLocalDateKey } from "../data/models"
@@ -50,7 +54,8 @@ function daysInMonth(year: number, month: number): number {
 }
 
 // Like Flutter's InkWell: only the ink moves, between the frost and the text.
-function GlassDayCard({ children, background, dark, paused, onTap, onShare }: {
+function GlassDayCard({ children, background, dark, paused, dateKey, onTap, onShare }: {
+  dateKey: string
   children: (VirtualNode | null)[]
   background: VirtualNode
   dark: boolean
@@ -58,15 +63,38 @@ function GlassDayCard({ children, background, dark, paused, onTap, onShare }: {
   onTap?: () => void
   onShare?: () => void
 }) {
-  const [press, setPress] = useState({ x: 0, y: 0, held: false })
-  const enabled = !!onShare && !paused
-  const release = () => setPress(p => p.held ? { ...p, held: false } : p)
-  const track = enabled ? DragGesture({ minDistance: 0, coordinateSpace: "local" })
-    .onChanged(({ startLocation, translation }) => {
-      if (Math.hypot(translation.width, translation.height) > 10) return release()
-      setPress(p => p.held ? p : { ...startLocation, held: true })
-    })
-    .onEnded(release) : undefined
+  const [ink, setInk] = useState<DayInk | null>(null)
+  const fade = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const begin = (point?: { x: number; y: number }) => {
+    if (paused) return
+    if (fade.current != null) clearTimeout(fade.current)
+    setInk({ point, start: Date.now() })
+  }
+  const release = () => {
+    if (paused) return
+    const release = Date.now()
+    setInk(prev => prev && prev.release == null ? { ...prev, release } : prev)
+    if (fade.current != null) clearTimeout(fade.current)
+    fade.current = setTimeout(() => setInk(null), FADE_MS)
+  }
+  // Keep one owner across ink updates. Discard pending actions on a date change.
+  const actions = useRef({ onTap, onShare })
+  actions.current = { onTap, onShare }
+  const touch = useMemo(() => dayTouch(begin, release, () => actions.current.onTap?.(),
+    onShare ? () => actions.current.onShare?.() : undefined), [dateKey, paused, !!onShare, !!onTap])
+  useEffect(() => {
+    setInk(null)
+    return () => {
+      touch.cancel()
+      if (fade.current != null) clearTimeout(fade.current)
+    }
+  }, [touch])
+  const gestures = parseInt(Device.systemVersion, 10) >= 18
+    ? { onTouchGesture: { onEvent: touch.onEvent } }
+    : { onTapGesture: onTap, onLongPressGesture: {
+        perform: () => { release(); onShare?.() },
+        onPressingChanged: (held: boolean) => held ? begin() : release(),
+      } }
 
   return (
     <VStack alignment="leading" spacing={0} padding={{ horizontal: 20, vertical: 18 }}
@@ -74,34 +102,24 @@ function GlassDayCard({ children, background, dark, paused, onTap, onShare }: {
       background={
         <ZStack>
           {background}
-          {enabled ? (
-            <GeometryReader allowsHitTesting={false} clipShape={{ type: "rect", cornerRadius: 28, style: "continuous" }}>
-              {({ size }) => {
-                const radius = Math.max(1, Math.hypot(size.width, size.height) / 2)
-                const reach = Math.hypot(Math.max(press.x, size.width - press.x), Math.max(press.y, size.height - press.y))
-                return (
-                  <ZStack offset={{ x: press.x - radius, y: press.y - radius }}>
-                    <Circle fill={gradient("radial", { center: "center", startRadius: 0, endRadius: radius,
-                      stops: [
-                        { location: 0, color: dark ? "rgba(0,0,0,0.32)" : "rgba(31,26,23,0.14)" },
-                        { location: 0.82, color: dark ? "rgba(0,0,0,0.22)" : "rgba(31,26,23,0.09)" },
-                        { location: 1, color: "clear" },
-                      ] })}
-                      frame={{ width: 2 * radius, height: 2 * radius }}
-                      scaleEffect={press.held ? reach * 1.1 / radius : 0.01}
-                      opacity={press.held ? 1 : 0}
-                      animation={{ animation: Animation.easeOut(press.held ? 0.46 : 0.12), value: press.held }} />
-                  </ZStack>
-                )
-              }}
-            </GeometryReader>
+          {ink && !paused ? (
+            <TimelineCanvas opaque={false} allowsHitTesting={false}
+              clipShape={{ type: "rect", cornerRadius: 28, style: "continuous" }}
+              draw={(ctx, { width, height }) => {
+                const { x, y, radius, alpha } = inkFrame(ink, width, height, Date.now())
+                const wash = ctx.createRadialGradient(x, y, 0, x, y, radius)
+                wash.addColorStop(0, dark ? "rgba(0,0,0,0.46)" : "rgba(31,26,23,0.22)")
+                wash.addColorStop(0.8, dark ? "rgba(0,0,0,0.34)" : "rgba(31,26,23,0.15)")
+                wash.addColorStop(1, "rgba(0,0,0,0)")
+                ctx.globalAlpha = alpha
+                ctx.fillStyle = wash
+                ctx.fillRect(0, 0, width, height)
+              }} />
           ) : null}
         </ZStack>
       }
       contentShape={{ type: "rect", cornerRadius: 28, style: "continuous" }}
-      onTapGesture={onTap}
-      onLongPressGesture={onShare ? { perform: onShare, onPressingChanged: held => { if (!held) release() } } : undefined}
-      simultaneousGesture={track}>
+      {...gestures}>
       {children}
     </VStack>
   )
@@ -322,6 +340,7 @@ export function HomePage({
                 {/* Merged HomeDayWidget (Day Card + Calendar hidden together when showCalendar is false) */}
                 {showCalendar ? (
                   <GlassDayCard
+                    dateKey={selectedDateKey}
                     dark={palette.brightness === "dark"}
                     paused={weatherPaused}
                     background={
