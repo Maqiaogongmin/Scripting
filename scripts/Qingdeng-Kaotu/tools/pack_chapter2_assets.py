@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Pack all 73 Chapter 2 visual assets from 画面/第二章素材/ into
-scripts/Qingdeng-Kaotu/chapter2-assets.ts as optimized WebP base64 data URIs.
+src/Qingdeng-Kaotu/chapter2-assets.ts as optimized WebP base64 data URIs.
 
 Dimensions match Chapter 1 assets.ts & portraits-hurt.ts:
 - 01_场景背景_9比16 (bg_c2_*): 640x1136 WebP Q80
@@ -20,7 +20,7 @@ from PIL import Image, ImageOps
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SRC_ROOT = REPO_ROOT / "画面" / "第二章素材"
-OUT_FILE = REPO_ROOT / "scripts" / "Qingdeng-Kaotu" / "chapter2-assets.ts"
+OUT_FILE = REPO_ROOT / "src" / "Qingdeng-Kaotu" / "chapter2-assets.ts"
 
 FOLDER_SPECS = [
     ("01_场景背景_9比16", (640, 1136), 80),

@@ -29,7 +29,7 @@ registerHooks({
 });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const { GAME_DATA: DATA } = await import("../game-data.ts");
+const { GAME_DATA: DATA } = await import("../../../scripts/Qingdeng-Kaotu/game-data.ts");
 
 const CARD_MAP = {};
 for (const c of DATA.cards) CARD_MAP[c.id] = c;

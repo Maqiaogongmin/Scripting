@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Build the executive 6-sheet Excel balance diagnostic report for 《青灯考途》 v0.7.1
-from scripts/Qingdeng-Kaotu/balance/v071_sim_results.json.
+from src/Qingdeng-Kaotu/balance/v071_sim_results.json.
 """
 import json
 from pathlib import Path

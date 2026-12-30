@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS_DIR = ROOT / "tools"
 BGM_SFX_DIR = ROOT.parent.parent / "BGM" / "打击和出牌音效"
-SFX_TS_PATH = ROOT / "sfx.ts"
+SFX_TS_PATH = ROOT.parents[1] / "src" / ROOT.name / "sfx.ts"
 
 API_URL = "https://api.elevenlabs.io/v1/sound-generation"
 

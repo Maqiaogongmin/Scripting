@@ -18,7 +18,7 @@ from PIL import Image
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 GAME_DIR = os.path.dirname(SCRIPT_DIR)
 DEFAULT_SRC = os.path.normpath(os.path.join(GAME_DIR, "..", "..", "画面", "角色受伤立绘"))
-OUT_TS = os.path.join(GAME_DIR, "portraits-hurt.ts")
+OUT_TS = os.path.join(GAME_DIR, "..", "..", "src", "Qingdeng-Kaotu", "portraits-hurt.ts")
 TARGET_SIZE = (480, 640)
 WEBP_QUALITY = 82
 VALID_EXTS = {".jpg", ".jpeg", ".png", ".webp"}

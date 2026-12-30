@@ -33,7 +33,7 @@ ENV_PATH = TOOLS_DIR / ".env"
 PREVIEW_DIR = TOOLS_DIR / "previews"
 RAW_WAV_DIR = TOOLS_DIR / "raw_wav"
 M4A_DIR = TOOLS_DIR / "audio_m4a"
-VOICES_TS_PATH = ROOT / "voices.ts"
+VOICES_TS_PATH = ROOT.parents[1] / "src" / ROOT.name / "voices.ts"
 
 API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 
